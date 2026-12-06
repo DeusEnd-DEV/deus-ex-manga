@@ -6,17 +6,17 @@ import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
@@ -51,7 +51,7 @@ abstract class MediocreToons :
             preferences.edit().putString(TOKEN_PREF, value).apply()
         }
 
-    override fun OkHttpClient.Builder.configureClient() = addInterceptor(::authIntercept).rateLimit(permits = 2, period = 1.seconds)
+    override fun OkHttpClient.Builder.configureClient() = addInterceptor(::authIntercept).rateLimit(permits = 1, period = 2.seconds)
 
     private fun authIntercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -129,9 +129,9 @@ abstract class MediocreToons :
         preferences.edit().remove(TOKEN_PREF).apply()
     }
 
-    override suspend fun getPopularManga(page: Int) = client.get(searchUrl(page, POPULAR_SORT), Fetch.XHR).parseAs<MangaListDto>().toMangasPage()
+    override suspend fun getPopularMangaList(page: Int) = client.get(searchUrl(page, POPULAR_SORT), Fetch.XHR).parseAs<MangaListDto>().toMangasPage()
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$API_URL/obras/atualizadas-recentes".toHttpUrl().newBuilder()
             .addQueryParameter("limit", LIMIT.toString())
             .addQueryParameter("offset", ((page - 1) * LIMIT).toString())
@@ -166,17 +166,12 @@ abstract class MediocreToons :
     }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
-        // The site's own links point to the www host
-        if (url.host.removePrefix("www.") != baseUrl.toHttpUrl().host || url.pathSegments.firstOrNull() != "obra") {
-            return null
-        }
-
-        val id = url.pathSegments.getOrNull(1)?.toIntOrNull() ?: return null
+        val id = mangaIdFromUrl(url, baseUrl.toHttpUrl().host) ?: return null
 
         return client.get("$API_URL/obras/$id", Fetch.XHR).parseAs<MangaDetailsDto>().toSManga()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -223,7 +218,7 @@ abstract class MediocreToons :
     }
 
     companion object {
-        private const val API_URL = "https://back2.mediocrescan.com"
+        private const val API_URL = "https://api.laranjatoons.com"
         private const val LOGIN_PATH = "/auth/login"
 
         private const val LIMIT = 24
@@ -243,4 +238,13 @@ abstract class MediocreToons :
             "Falha no login. Não foi possível ler a resposta do site."
         private const val VIP_ONLY_ERROR = "O site restringe o acesso a assinantes VIP"
     }
+}
+
+private const val LEGACY_SITE_HOST = "mediocrescan.com"
+
+// The site moved to laranjatoons.com (its links also come with www); old links are still recognized.
+fun mangaIdFromUrl(url: HttpUrl, siteHost: String): Int? {
+    val host = url.host.removePrefix("www.")
+    if ((host != siteHost && host != LEGACY_SITE_HOST) || url.pathSegments.firstOrNull() != "obra") return null
+    return url.pathSegments.getOrNull(1)?.toIntOrNull()
 }

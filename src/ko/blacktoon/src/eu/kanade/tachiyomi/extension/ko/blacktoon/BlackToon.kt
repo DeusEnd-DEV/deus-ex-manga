@@ -1,20 +1,18 @@
 package eu.kanade.tachiyomi.extension.ko.blacktoon
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.selectLast
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
@@ -75,9 +73,9 @@ abstract class BlackToon : KeiSource() {
         hasNextPage = (page + 1) * 24 <= size,
     )
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getDb().sortedByDescending { it.hot }.getPageChunk(page)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getDb().sortedByDescending { it.hot }.getPageChunk(page)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getDb().sortedByDescending { it.updatedAt }.getPageChunk(page)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getDb().sortedByDescending { it.updatedAt }.getPageChunk(page)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         var list = getDb()
@@ -101,25 +99,23 @@ abstract class BlackToon : KeiSource() {
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/webtoon/${manga.url}.html"
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
-        val details = if (fetchDetails) async { fetchDetails(manga) } else null
-        val chapterList = if (fetchChapters) async { fetchChapterList(manga) } else null
-
-        SMangaUpdate(details?.await() ?: manga, chapterList?.await() ?: chapters)
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = { if (fetchDetails) fetchDetails(manga) else manga },
+        chapters = { if (fetchChapters) fetchChapterList(manga) else chapters },
+    )
 
     private suspend fun fetchDetails(manga: SManga): SManga {
         val document = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
         return SManga.create().apply {
             title = manga.title
             description = document.selectLast("p.mt-2")?.text()
-            thumbnail_url = document.selectFirst("img.thumb2[o_src]")?.let { getHosts().image + it.attr("o_src") }
-                ?: manga.thumbnail_url
+            thumbnailUrl = document.selectFirst("img.thumb2[o_src]")?.let { getHosts().image + it.attr("o_src") }
+                ?: manga.thumbnailUrl
             status = manga.status
         }
     }

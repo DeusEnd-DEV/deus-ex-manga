@@ -11,24 +11,22 @@ import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import keiyoushi.network.get
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.md5
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonString
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import okhttp3.CacheControl
 import okhttp3.FormBody
@@ -189,16 +187,15 @@ abstract class Zaimanhua :
         return data.parseChapterList()
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
-        val details = if (fetchDetails) async { fetchMangaDetails(manga.url) } else null
-        val chapterList = if (fetchChapters) async { fetchChapterList(manga.url) } else null
-        SMangaUpdate(details?.await() ?: manga, chapterList?.await() ?: chapters)
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = { if (fetchDetails) fetchMangaDetails(manga.url) else manga },
+        chapters = { if (fetchChapters) fetchChapterList(manga.url) else chapters },
+    )
 
     // PageList
     override fun getChapterUrl(chapter: SChapter): String {
@@ -259,7 +256,7 @@ abstract class Zaimanhua :
     private fun rankApiUrl(): HttpUrl.Builder = "$apiUrl/comic/rank/list".toHttpUrl().newBuilder()
         .addQueryParameter("tag_id", "0")
 
-    override suspend fun getPopularManga(page: Int): MangasPage = parseMangaList(
+    override suspend fun getPopularMangaList(page: Int): MangasPage = parseMangaList(
         client.get(
             rankApiUrl().apply {
                 addQueryParameter("page", page.toString())
@@ -317,7 +314,7 @@ abstract class Zaimanhua :
 
     // Latest
     // "$apiUrl/comic/update/list/1/$page" is same content
-    override suspend fun getLatestUpdates(page: Int): MangasPage = parseMangaList(client.get("$apiUrl/comic/update/list/0/$page", apiHeaders, Fetch.XHR))
+    override suspend fun getLatestMangaList(page: Int): MangasPage = parseMangaList(client.get("$apiUrl/comic/update/list/0/$page", apiHeaders, Fetch.XHR))
 
     private fun parseMangaList(response: Response): MangasPage {
         val mangas = response.parseAs<ResponseDto<List<PageItemDto>?>>().data

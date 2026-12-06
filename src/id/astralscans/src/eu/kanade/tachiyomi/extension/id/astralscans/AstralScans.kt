@@ -2,16 +2,14 @@ package eu.kanade.tachiyomi.extension.id.astralscans
 
 import android.util.Base64
 import eu.kanade.tachiyomi.multisrc.mangathemesia.MangaThemesia
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.post
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.textOrNull
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import okhttp3.FormBody
 
 @Source
@@ -19,16 +17,15 @@ abstract class AstralScans : MangaThemesia() {
 
     override val hasProjectPage = true
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
-        val detailsDeferred = async { if (fetchDetails) getMangaDetails(manga) else manga }
-        val chaptersDeferred = async { if (fetchChapters) getChapterList(manga) else chapters }
-        SMangaUpdate(detailsDeferred.await(), chaptersDeferred.await())
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = { if (fetchDetails) getMangaDetails(manga) else manga },
+        chapters = { if (fetchChapters) getChapterList(manga) else chapters },
+    )
 
     private suspend fun getChapterList(manga: SManga): List<SChapter> {
         val body = FormBody.Builder()
@@ -74,7 +71,7 @@ abstract class AstralScans : MangaThemesia() {
             SChapter.create().apply {
                 setUrlWithoutDomain(chapterUrl)
                 name = spans.getOrNull(1)?.textOrNull() ?: "Chapter"
-                date_upload = spans.getOrNull(2)?.textOrNull()?.parseChapterDate() ?: 0L
+                dateUpload = spans.getOrNull(2)?.textOrNull()?.parseChapterDate() ?: 0L
             }
         }
     }

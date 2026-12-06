@@ -9,16 +9,17 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
+import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.aesCtr
 import keiyoushi.utils.aesDecrypt
 import keiyoushi.utils.getPreferencesLazy
@@ -38,6 +39,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.buffer
+import kotlin.math.ceil
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 @Source
 abstract class Toonkotsu :
@@ -60,11 +66,12 @@ abstract class Toonkotsu :
     override val supportsRelatedMangas = true
 
     override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = addInterceptor(::decryptImage)
+        .rateLimit(1, 2.seconds) { it.pathSegments.take(3) == listOf("api", "manga", "chapter") }
 
-    override suspend fun getPopularManga(page: Int): MangasPage = browse(page, "popular")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = browse(page, "popular")
 
     // The site's "Latest Updates" feed, one item per uploaded chapter
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$baseUrl/cdn/v1/latest".toHttpUrl().newBuilder().apply {
             addQueryParameter("page", page.toString())
             addQueryParameter("limit", "70")
@@ -154,12 +161,12 @@ abstract class Toonkotsu :
         if (!url.isSiteUrl() || url.pathSegments.firstOrNull() != "title") return null
         val hid = url.pathSegments.getOrNull(1)?.let { HID_REGEX.find(it) }?.value ?: return null
         val manga = SManga.create().apply { this.url = "/title/$hid" }
-        return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga
+        return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga()
     }
 
     private fun HttpUrl.isSiteUrl() = host.removePrefix("www.") == baseUrl.toHttpUrl().host.removePrefix("www.")
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -175,7 +182,7 @@ abstract class Toonkotsu :
             ?: data.series.toSManga(baseUrl, showSpoilerTags)
         // Null keeps the stored cover on a chapters-only refresh
         if (englishCovers && !data.series.isEnglishOriginal) {
-            details.thumbnail_url = covers?.await()?.earliestEnglishUrl(baseUrl) ?: details.thumbnail_url.takeIf { fetchDetails }
+            details.thumbnailUrl = covers?.await()?.earliestEnglishUrl(baseUrl) ?: details.thumbnailUrl.takeIf { fetchDetails }
         }
         // One per chapter ranks by likes, a request of its own
         val needsLikes = preferences.getString(PREF_CHAPTER_LIST, ONE_PER_GROUP) == ONE_PER_CHAPTER
@@ -191,8 +198,8 @@ abstract class Toonkotsu :
     private suspend fun chapterList(data: SeriesResponse, mangaUrl: String): List<SChapter> {
         val allUploads = data.chapters.flatMap { it.withAlts() }
         // The site splits rows by volume when 3+ chapter numbers span several volumes
-        val byVolume = allUploads.filter { it.n != null && it.numericVolume != null }
-            .groupBy({ it.n }, { it.numericVolume })
+        val byVolume = allUploads.filter { it.number != null && it.numericVolume != null }
+            .groupBy({ it.number }, { it.numericVolume })
             .count { (_, volumes) -> volumes.distinct().size > 1 } >= 3
         val hiddenGroups = commaList(PREF_HIDDEN_GROUPS, "")
         val uploads = allUploads.filterNot { upload -> hiddenGroups.any { upload.isFromSource(it) || upload.isFromGroup(it) } }
@@ -225,7 +232,7 @@ abstract class Toonkotsu :
                 val rows = uploads.groupBy { it.row(byVolume, byGroup = false) }.values
                 val copies = rows.flatMapTo(HashSet()) { row ->
                     val kept = mutableListOf<ChapterDto>()
-                    row.sortedWith(compareByDescending<ChapterDto> { it in picks }.thenByDescending { it.mb ?: 0.0 }).filter { upload ->
+                    row.sortedWith(compareByDescending<ChapterDto> { it in picks }.thenByDescending { it.sizeMb ?: 0.0 }).filter { upload ->
                         (upload !in picks && kept.any(upload::isCopyOf)).also { if (!it) kept += upload }
                     }
                 }
@@ -247,7 +254,7 @@ abstract class Toonkotsu :
 
     private fun List<String>.rankOf(matches: (String) -> Boolean) = indexOfFirst(matches).takeIf { it >= 0 } ?: size
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
         val hid = getMangaUrl(manga).toHttpUrl().pathSegments[1]
         return client.get("$baseUrl/cdn/v1/series/$hid", Fetch.XHR).parseAs<SeriesResponse>().recs.map { it.toSManga(baseUrl, showSpoilerTags) }
     }
@@ -256,25 +263,29 @@ abstract class Toonkotsu :
         val chapterUrl = getChapterUrl(chapter)
         val id = chapterUrl.toHttpUrl().pathSegments.last()
         return fetchChapter(id, chapterUrl).chapter.pages.mapIndexed { index, page ->
-            Page(index, imageUrl = "$baseUrl${page.src}#${page.k}.${page.n}")
+            Page(index, imageUrl = "$baseUrl${page.src}#${page.key}.${page.nonce}")
         }
     }
 
     private suspend fun fetchChapter(id: String, chapterUrl: String, unlocked: Boolean = false): ChapterResponse {
         val unlocksBefore = unlocks
-        val response = client.get("$baseUrl/api/manga/chapter/$id", Fetch.XHR, ensureSuccess = false)
+        val response = client.get("$baseUrl/api/manga/chapter/$id", Fetch.XHR.from(chapterUrl), ensureSuccess = false)
         if (response.isSuccessful) return response.parseAs()
-        if (response.code != 429) {
+        if (response.code != 429 || response.body.contentType()?.subtype != "json") {
             response.close()
             throw HttpException(response.code)
         }
         val limit = response.parseAs<LimitDto>()
         if (unlocked || limit.code != "manga-limit" || limit.reason != "verify") {
-            throw Exception(limit.error ?: "HTTP 429")
+            val wait = limit.retryAfterSec?.takeIf { it > 0 }?.seconds
+            throw Exception(listOfNotNull(limit.error ?: "HTTP 429", wait?.let(::backIn)).joinToString(" "))
         }
         unlock(chapterUrl, unlocksBefore)
         return fetchChapter(id, chapterUrl, unlocked = true)
     }
+
+    // Site reader's "Reading Paused" countdown
+    private fun backIn(wait: Duration) = if (wait >= 1.hours) "Back in ${ceil(wait / 1.hours).toInt()} h." else "Back in ${ceil(wait / 1.minutes).toInt()} min."
 
     private val unlockMutex = Mutex()
 

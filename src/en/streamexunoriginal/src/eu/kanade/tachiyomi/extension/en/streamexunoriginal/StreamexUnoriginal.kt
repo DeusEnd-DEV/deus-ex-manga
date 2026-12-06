@@ -1,19 +1,17 @@
 package eu.kanade.tachiyomi.extension.en.streamexunoriginal
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstance
 import keiyoushi.utils.parseAs
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -25,9 +23,9 @@ abstract class StreamexUnoriginal : KeiSource() {
 
     private val apiUrl get() = "$baseUrl/api/manga"
 
-    override suspend fun getPopularManga(page: Int) = getList("popular", page)
+    override suspend fun getPopularMangaList(page: Int) = getList("popular", page)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = throw UnsupportedOperationException()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = throw UnsupportedOperationException()
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isBlank()) return getList(filters.firstInstance<ListFilter>().value, page)
@@ -41,29 +39,22 @@ abstract class StreamexUnoriginal : KeiSource() {
     private suspend fun getList(list: String, page: Int) = client.get("$apiUrl/$list?page=$page", Fetch.XHR).parseAs<ListDto>().toMangasPage()
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
-        if (url.host != baseUrl.toHttpUrl().host) return null
+        if (url.host.removePrefix("www.") !in DOMAINS) return null
         val segments = url.pathSegments
         if (segments.firstOrNull() != "manga") return null
         val id = segments.getOrNull(if (segments.getOrNull(1) == "read") 2 else 1)?.toIntOrNull() ?: return null
-        return getDetails(id.toString())
+        return getDetails(id.toString()).apply { initialized = true }
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
-        val details = async { if (fetchDetails) getDetails(manga.url) else manga }
-        val chapterList = async {
-            if (fetchChapters) {
-                client.get("$apiUrl/chapters?id=${manga.url}", Fetch.XHR).parseAs<ChaptersDto>().chapters.map { it.toSChapter(manga.url) }
-            } else {
-                chapters
-            }
-        }
-        SMangaUpdate(details.await(), chapterList.await())
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = { if (fetchDetails) getDetails(manga.url) else manga },
+        chapters = { if (fetchChapters) client.get("$apiUrl/chapters?id=${manga.url}", Fetch.XHR).parseAs<ChaptersDto>().chapters.map { it.toSChapter(manga.url) } else chapters },
+    )
 
     private suspend fun getDetails(id: String) = client.get("$apiUrl/info/$id", Fetch.XHR).parseAs<MediaDto>().toSManga()
 
@@ -74,9 +65,11 @@ abstract class StreamexUnoriginal : KeiSource() {
         val url = "$apiUrl/pages".toHttpUrl().newBuilder()
             .addQueryParameter("chapterId", chapterId)
             .build()
-        // The site shows the pages through its image proxy
-        return client.get(url, Fetch.XHR.from(getChapterUrl(chapter))).parseAs<List<PageDto>>().mapIndexed { index, page ->
-            val image = "$baseUrl/api/manga-image".toHttpUrl().newBuilder()
+        val response = client.get(url, Fetch.XHR.from(getChapterUrl(chapter)))
+        // Pages go through the site's image proxy, on the host that answered after any redirect
+        val imageProxy = response.request.url.resolve("/api/manga-image")!!
+        return response.parseAs<List<PageDto>>().mapIndexed { index, page ->
+            val image = imageProxy.newBuilder()
                 .addQueryParameter("url", page.img)
                 .build()
             Page(index, imageUrl = image.toString())
@@ -84,4 +77,8 @@ abstract class StreamexUnoriginal : KeiSource() {
     }
 
     override fun getFilterList(data: JsonElement?) = getFilters()
+
+    companion object {
+        private val DOMAINS = setOf("streamex.hn", "streamex.net", "streamex.sh")
+    }
 }

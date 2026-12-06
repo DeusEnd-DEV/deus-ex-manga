@@ -13,7 +13,7 @@ keiyoushi {
 
     source {
         lang = "id"
-        baseUrl = "https://roseveil.org"
+        baseUrl = "https://roseveil.my.id"
         versionId = 2
     }
 }

@@ -8,17 +8,17 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferences
 import keiyoushi.utils.parseAs
@@ -42,6 +42,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.IOException
 import org.jsoup.Jsoup
@@ -79,11 +80,7 @@ abstract class Kagane :
         val url = request.url
         val urlToken = url.queryParameter("token") ?: return chain.proceed(request)
 
-        val chapterId = if (url.pathSegments[4] == "datasaver") {
-            url.pathSegments[5]
-        } else {
-            url.pathSegments[4]
-        }
+        val chapterId = url.pathSegments[url.pathSize - 2]
 
         val token = pageTokens.get(chapterId)?.value ?: urlToken
         val response = chain.proceed(request.withToken(token))
@@ -125,7 +122,7 @@ abstract class Kagane :
 
     // ============================== Popular ===============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getSearchMangaList(
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getSearchMangaList(
         page,
         "",
         FilterList(
@@ -139,7 +136,7 @@ abstract class Kagane :
 
     // =============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getSearchMangaList(
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getSearchMangaList(
         page,
         "",
         FilterList(
@@ -383,7 +380,7 @@ abstract class Kagane :
         return "$baseUrl/series/$seriesSegment"
     }
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -447,7 +444,7 @@ abstract class Kagane :
     // =========================== Related Manga ============================
     override val supportsRelatedMangas = true
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
         val trackerId = manga.memo["trackerId"]?.string ?: return emptyList()
 
         val series = client.get("$apiUrl/trackers/$trackerId/series", Fetch.XHR)
@@ -475,9 +472,7 @@ abstract class Kagane :
 
         return pageList.map { page ->
             val pageUrl = "$cacheUrl/api/v2/books/page".toHttpUrl().newBuilder().apply {
-                if (dataSaver) {
-                    addPathSegment("datasaver")
-                }
+                addPathSegment(if (dataSaver) "datasaver" else "original")
                 addPathSegment(chapterId)
                 addPathSegment("${page.pageUuid}.${page.ext ?: "jxl"}")
                 addQueryParameter("token", accessToken)
@@ -513,14 +508,12 @@ abstract class Kagane :
         val integrityToken = getIntegrityToken()
 
         val challengeUrl = "$apiUrl/books/$chapterId".toHttpUrl().newBuilder()
-            .addQueryParameter("is_datasaver", dataSaver.toString())
+            .addQueryParameter("intent", "Read")
             .build()
-
-        val challengeBody = "{}".toJsonRequestBody()
 
         val headers = headers.newBuilder().add("x-integrity-token", integrityToken).build()
 
-        val response = client.post(challengeUrl.toString(), headers, Fetch.XHR, challengeBody)
+        val response = client.post(challengeUrl, headers, Fetch.XHR, "".toRequestBody())
 
         return response.parseAs<ChallengeDto>()
     }

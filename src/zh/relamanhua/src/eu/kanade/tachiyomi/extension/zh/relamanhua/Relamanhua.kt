@@ -2,15 +2,15 @@ package eu.kanade.tachiyomi.extension.zh.relamanhua
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.parseAs
 import kotlinx.serialization.json.JsonElement
@@ -20,9 +20,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 @Source
 abstract class Relamanhua : KeiSource() {
 
-    override suspend fun getPopularManga(page: Int): MangasPage = getComics(page, "-popular", theme = null)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getComics(page, "-popular", theme = null)
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = getComics(page, "-datetime_updated", theme = null)
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getComics(page, "-datetime_updated", theme = null)
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
         if (query.isBlank()) {
@@ -50,19 +50,22 @@ abstract class Relamanhua : KeiSource() {
     ).toMangasPage()
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
+        if (url.host.removePrefix("www.").removePrefix("m.") !in DOMAINS) return null
         val segments = url.pathSegments
-        if (segments.getOrNull(0) != "v2h5") return null
-        val pathWord = when (segments.getOrNull(1)) {
-            "details" -> segments.getOrNull(3)
-            "comicContent" -> segments.getOrNull(2)
+        val pathWord = when {
+            // Desktop pages: /comic/<path word>, and /comic/<path word>/chapter/<uuid> for a chapter
+            segments[0] == "comic" -> segments.getOrNull(1)
+            segments[0] != "v2h5" -> null
+            segments.getOrNull(1) == "details" -> segments.getOrNull(3)
+            segments.getOrNull(1) == "comicContent" -> segments.getOrNull(2)
             else -> null
-        } ?: return null
+        }?.takeIf { it.isNotEmpty() } ?: return null
         return getComic(pathWord).comic.toSMangaDetails().apply { initialized = true }
     }
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/v2h5/details/comic/${manga.url}"
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
@@ -117,6 +120,9 @@ abstract class Relamanhua : KeiSource() {
 
     companion object {
         private const val API_URL = "https://api.manga2026.xyz/api/v3"
+
+        // The same site on both domains, with m. (mobile), www. or no prefix
+        private val DOMAINS = listOf("2024manga.com", "manga2026.xyz")
         private const val PAGE_SIZE = 30
         private const val CHAPTER_PAGE_SIZE = 500
     }

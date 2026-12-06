@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Onma"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
     libVersion = "1.6"
     theme = "mmrcms"
@@ -14,6 +14,6 @@ keiyoushi {
     source {
         name = "مانجا اون لاين"
         lang = "ar"
-        baseUrl = "https://onma.top"
+        baseUrl = "https://www.onma.me"
     }
 }

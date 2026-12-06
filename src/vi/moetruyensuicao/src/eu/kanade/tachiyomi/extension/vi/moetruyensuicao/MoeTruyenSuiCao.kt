@@ -2,22 +2,20 @@ package eu.kanade.tachiyomi.extension.vi.moetruyensuicao
 
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.network.rateLimit
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.get
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonRequestBody
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -47,7 +45,7 @@ abstract class MoeTruyenSuiCao : KeiSource() {
 
     // ============================== Popular =======================================
 
-    override suspend fun getPopularManga(page: Int): MangasPage {
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
         val url = "$baseUrl/v2/manga/top".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
             .addQueryParameter("limit", "20")
@@ -59,7 +57,7 @@ abstract class MoeTruyenSuiCao : KeiSource() {
 
     // ============================== Latest ========================================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage {
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
         val url = "$baseUrl/v2/manga".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
             .addQueryParameter("limit", "20")
@@ -103,41 +101,38 @@ abstract class MoeTruyenSuiCao : KeiSource() {
 
     // ============================== Details =======================================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val mangaId = manga.url
         val detailsUrl = "$baseUrl/v2/manga/$mangaId".toHttpUrl().newBuilder()
             .addQueryParameter("include", "genres")
             .build()
 
-        val detailsDeferred = if (fetchDetails) {
-            async {
-                val result = client.get(detailsUrl, Fetch.XHR).parseAs<ApiResponse<MangaItem>>()
-                (result.data ?: throw Exception("Manga not found")).toSManga()
-            }
-        } else {
-            null
-        }
-        val chaptersDeferred = if (fetchChapters) {
-            async {
-                val result = client.get("$baseUrl/v2/manga/$mangaId/chapters/aggregate", Fetch.XHR)
-                    .parseAs<ApiResponse<ChapterListData>>()
-                result.data?.chapters
-                    ?.filter { it.access == "public" }
-                    ?.map { it.toSChapter() }
-                    .orEmpty()
-            }
-        } else {
-            null
-        }
-
-        SMangaUpdate(
-            manga = detailsDeferred?.await() ?: manga,
-            chapters = chaptersDeferred?.await() ?: chapters,
+        return SMangaUpdate(
+            manga = {
+                if (fetchDetails) {
+                    val result = client.get(detailsUrl, Fetch.XHR).parseAs<ApiResponse<MangaItem>>()
+                    (result.data ?: throw Exception("Manga not found")).toSManga()
+                } else {
+                    manga
+                }
+            },
+            chapters = {
+                if (fetchChapters) {
+                    val result = client.get("$baseUrl/v2/manga/$mangaId/chapters/aggregate", Fetch.XHR)
+                        .parseAs<ApiResponse<ChapterListData>>()
+                    result.data?.chapters
+                        ?.filter { it.access == "public" }
+                        ?.map { it.toSChapter() }
+                        .orEmpty()
+                } else {
+                    chapters
+                }
+            },
         )
     }
 
@@ -247,7 +242,7 @@ abstract class MoeTruyenSuiCao : KeiSource() {
 
     override val supportsRelatedMangas get() = true
 
-    override suspend fun fetchRelatedMangaList(manga: SManga): List<SManga> {
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
         val url = "$baseUrl/v2/manga/${manga.url}/recommendations".toHttpUrl().newBuilder()
             .addQueryParameter("include", "genres")
             .build()

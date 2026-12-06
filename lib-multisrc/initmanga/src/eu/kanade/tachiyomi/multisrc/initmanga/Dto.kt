@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.multisrc.initmanga
 
-import eu.kanade.tachiyomi.source.model.SManga
+import keiyoushi.source.model.SManga
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -16,7 +16,7 @@ class SearchDto(
     fun toSManga() = SManga.create().apply {
         title = Jsoup.parseBodyFragment(this@SearchDto.title).text()
         url = this@SearchDto.url.toHttpUrl().encodedPath
-        thumbnail_url = thumb
+        thumbnailUrl = thumb
     }
 }
 
@@ -33,6 +33,7 @@ class EncryptedPayloadDto(
 @Serializable
 class InitMangaDataDto(
     @SerialName("decryption_key") val decryptionKey: String,
+    val nonce: String? = null,
 )
 
 @Serializable
@@ -40,11 +41,22 @@ class ChapterKeyRequestDto(
     @SerialName("chapter_id") private val chapterId: Long,
     private val epoch: Long,
     private val grant: String,
+    private val verdict: String,
+    private val score: Int,
+    private val codes: List<String>,
+    @SerialName("challenge_token") private val challengeToken: String,
 )
 
 @Serializable
 class ChapterKeyResponseDto(
-    val key: String,
+    val key: String? = null,
+    val code: String? = null,
+    val data: ChapterKeyErrorDataDto? = null,
+)
+
+@Serializable
+class ChapterKeyErrorDataDto(
+    val token: String? = null,
 )
 
 @Serializable
@@ -73,6 +85,7 @@ class GenreData(
 class ImageVaultDto(
     val url: String,
     val nonce: String,
+    val tok: String,
 )
 
 @Serializable
@@ -83,4 +96,6 @@ class ImageKeyResponseDto(
 @Serializable
 class ImageKeyDto(
     val k: String,
+    val s: String? = null,
+    val u: String,
 )

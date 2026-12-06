@@ -1,20 +1,18 @@
 package eu.kanade.tachiyomi.extension.ko.navercomic
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.tryParseDate
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import okhttp3.Response
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -42,7 +40,7 @@ abstract class NaverComic : KeiSource() {
 
     // ============================== Popular ==============================
 
-    override suspend fun getPopularManga(page: Int): MangasPage = if (isChallenge) {
+    override suspend fun getPopularMangaList(page: Int): MangasPage = if (isChallenge) {
         client.get("$baseUrl/api/$mType/list?order=VIEW&page=$page", Fetch.XHR).let(::parseMangaList)
     } else {
         client.get("$mobileUrl/$mType/weekday?sort=ALL_READER", Fetch.DOCUMENT).let(::parseMangaList)
@@ -65,7 +63,7 @@ abstract class NaverComic : KeiSource() {
                     setUrlWithoutDomain(url)
                     this.title = title
                     this.author = element.selectFirst("span.author")?.text()?.split(" / ")?.joinToString() ?: ""
-                    this.thumbnail_url = element.selectFirst("img")?.attr("abs:src")
+                    this.thumbnailUrl = element.selectFirst("img")?.attr("abs:src")
                 }
             }
             MangasPage(mangas, false)
@@ -74,7 +72,7 @@ abstract class NaverComic : KeiSource() {
 
     // ============================== Latest ===============================
 
-    override suspend fun getLatestUpdates(page: Int): MangasPage = if (isChallenge) {
+    override suspend fun getLatestMangaList(page: Int): MangasPage = if (isChallenge) {
         client.get("$baseUrl/api/$mType/list?order=UPDATE&page=$page", Fetch.XHR).let(::parseMangaList)
     } else {
         client.get("$mobileUrl/$mType/weekday?sort=UPDATE", Fetch.DOCUMENT).let(::parseMangaList)
@@ -90,34 +88,26 @@ abstract class NaverComic : KeiSource() {
 
     // ============================== Details ==============================
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val titleId = manga.titleId()
 
-        val details = if (fetchDetails) {
-            async {
-                client.get("$baseUrl/api/article/list/info?titleId=$titleId", Fetch.XHR)
-                    .parseAs<Manga>()
-                    .toSManga(mType)
-                    .apply { url = manga.url }
-            }
-        } else {
-            null
-        }
-
-        val chapterList = if (fetchChapters) {
-            async { fetchChapterList(titleId) }
-        } else {
-            null
-        }
-
-        SMangaUpdate(
-            details?.await() ?: manga,
-            chapterList?.await() ?: chapters,
+        return SMangaUpdate(
+            manga = {
+                if (fetchDetails) {
+                    client.get("$baseUrl/api/article/list/info?titleId=$titleId", Fetch.XHR)
+                        .parseAs<Manga>()
+                        .toSManga(mType)
+                        .apply { url = manga.url }
+                } else {
+                    manga
+                }
+            },
+            chapters = { if (fetchChapters) fetchChapterList(titleId) else chapters },
         )
     }
 

@@ -1,15 +1,15 @@
 package eu.kanade.tachiyomi.extension.es.lectormonline
 
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getArrayOrNull
 import keiyoushi.utils.getIntOrNull
@@ -18,8 +18,6 @@ import keiyoushi.utils.getStringOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stringOrNull
 import keiyoushi.utils.tryParse
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -70,10 +68,10 @@ abstract class MangoLibreria : KeiSource() {
     // ============================== Popular ==============================
     // The list pages render card <img> tags without src (covers are set by JS
     // during hydration), so covers are read from SvelteKit's data endpoint instead.
-    override suspend fun getPopularManga(page: Int): MangasPage = client.get(dataJsonUrl(page, sort = "views"), Fetch.XHR).parseAsDataJson()
+    override suspend fun getPopularMangaList(page: Int): MangasPage = client.get(dataJsonUrl(page, sort = "views"), Fetch.XHR).parseAsDataJson()
 
     // ============================== Latest ===============================
-    override suspend fun getLatestUpdates(page: Int): MangasPage = client.get(dataJsonUrl(page), Fetch.XHR).parseAsDataJson()
+    override suspend fun getLatestMangaList(page: Int): MangasPage = client.get(dataJsonUrl(page), Fetch.XHR).parseAsDataJson()
 
     // ============================== Search ===============================
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = if (query.isBlank()) {
@@ -151,28 +149,27 @@ abstract class MangoLibreria : KeiSource() {
             title = name
             url = urlPath
             // The data holds direct CDN URLs; the site's own image proxy is gone.
-            thumbnail_url = getStringOrNull("urlCover") ?: getStringOrNull("coverImage")
+            thumbnailUrl = getStringOrNull("urlCover") ?: getStringOrNull("coverImage")
         }
     }
 
     // ====================== Details & Chapters ======================
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
-        val details = async { if (fetchDetails) fetchMangaDetails(manga) else manga }
-        val chapterList = async { if (fetchChapters) fetchChapterList(manga) else chapters }
-        SMangaUpdate(details.await(), chapterList.await())
-    }
+    ): SMangaUpdate = SMangaUpdate(
+        manga = { if (fetchDetails) fetchMangaDetails(manga) else manga },
+        chapters = { if (fetchChapters) fetchChapterList(manga) else chapters },
+    )
 
     private suspend fun fetchMangaDetails(manga: SManga): SManga {
         val doc = client.get(baseUrl + manga.url, Fetch.DOCUMENT).asJsoup()
         return SManga.create().apply {
             url = manga.url
             title = doc.selectFirst("h1")?.text().orEmpty()
-            thumbnail_url = doc.selectFirst("div.relative.mx-auto img")?.attr("abs:src")?.let { url ->
+            thumbnailUrl = doc.selectFirst("div.relative.mx-auto img")?.attr("abs:src")?.let { url ->
                 // Rendered HTML still wraps covers in the site's (now dead) image proxy.
                 val proxy = "https://mango-proxy-image.zincbaq.workers.dev/?url="
                 if (url.startsWith(proxy)) URLDecoder.decode(url.removePrefix(proxy), "UTF-8") else url
@@ -216,14 +213,14 @@ abstract class MangoLibreria : KeiSource() {
                     chapters += SChapter.create().apply {
                         url = path
                         name = "Capítulo ${number ?: "?"}"
-                        chapter_number = number?.toFloatOrNull() ?: -1f
-                        date_upload = Instant.tryParse(c["releaseDate"].asText()).takeIf { it != 0L }
+                        chapterNumber = number?.toFloatOrNull() ?: -1f
+                        dateUpload = Instant.tryParse(c["releaseDate"].asText()).takeIf { it != 0L }
                             ?: Instant.tryParse(c["createdAt"].asText())
                         scanlator = groupName
                     }
                 }
             }
-            val sorted = chapters.sortedByDescending { it.chapter_number }
+            val sorted = chapters.sortedByDescending { it.chapterNumber }
             return sorted
         }
         return emptyList()
@@ -258,12 +255,12 @@ abstract class MangoLibreria : KeiSource() {
         return emptyList()
     }
 
-    private fun parseStatus(text: String?): Int = when {
-        text == null -> SManga.UNKNOWN
-        "ONGOING" in text.uppercase() -> SManga.ONGOING
-        "COMPLETED" in text.uppercase() || "FINALIZADO" in text.uppercase() -> SManga.COMPLETED
-        "HIATUS" in text.uppercase() || "PAUSA" in text.uppercase() -> SManga.ON_HIATUS
-        else -> SManga.UNKNOWN
+    private fun parseStatus(text: String?): SManga.Status = when {
+        text == null -> SManga.Status.UNKNOWN
+        "ONGOING" in text.uppercase() -> SManga.Status.ONGOING
+        "COMPLETED" in text.uppercase() || "FINALIZADO" in text.uppercase() -> SManga.Status.COMPLETED
+        "HIATUS" in text.uppercase() || "PAUSA" in text.uppercase() -> SManga.Status.ON_HIATUS
+        else -> SManga.Status.UNKNOWN
     }
 
     companion object {

@@ -12,7 +12,7 @@ val niaddVersionCode = Regex("""versionCode\s*=\s*(\d+)""")
     .find(file("../niadd/build.gradle.kts").readText())!!.groupValues[1].toInt()
 
 // Súbelo en 1 con cada cambio propio de este módulo; los cambios de Niadd suman solos.
-val ownRevision = 2
+val ownRevision = 3
 
 keiyoushi {
     name = "NineManga"

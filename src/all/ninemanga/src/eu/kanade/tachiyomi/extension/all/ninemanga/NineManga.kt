@@ -1,10 +1,10 @@
 package eu.kanade.tachiyomi.extension.all.ninemanga
 
 import eu.kanade.tachiyomi.extension.all.niadd.Niadd
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import java.net.URLDecoder
 
 @Source
@@ -13,20 +13,22 @@ abstract class NineManga : Niadd() {
 
     override fun getChapterUrl(chapter: SChapter): String = baseUrl + chapter.url.legacyPath()
 
-    override suspend fun fetchMangaUpdate(
+    override suspend fun getMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
     ): SMangaUpdate {
-        val update = super.fetchMangaUpdate(
+        val update = super.getMangaUpdate(
             SManga.create().apply { url = manga.url.legacyPath() },
             chapters,
             fetchDetails,
             fetchChapters,
         )
-        val details = if (fetchDetails) update.manga.apply { url = manga.url } else manga
-        return SMangaUpdate(details, update.chapters)
+        return SMangaUpdate(
+            manga = { if (fetchDetails) update.manga().apply { url = manga.url } else manga },
+            chapters = update.chapters,
+        )
     }
 
     // NineManga guardaba las rutas codificadas como formulario ("Tu+talento+es+mio.html", "don%27t"),
