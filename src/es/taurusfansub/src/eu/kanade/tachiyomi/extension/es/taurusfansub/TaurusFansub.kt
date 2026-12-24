@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import keiyoushi.annotation.Source
 import keiyoushi.network.rateLimit
 import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
 import keiyoushi.utils.getPreferences
 import okhttp3.OkHttpClient
 import org.jsoup.nodes.Element
@@ -32,6 +33,12 @@ abstract class TaurusFansub :
     override val mangaDetailsSelectorDescription = "div.summary__content p"
 
     private val preferences: SharedPreferences = getPreferences()
+
+    // Each cover follows a "Loading..." image, which would be taken as the thumbnail
+    override fun archiveManga(element: Element, id: String): SManga? {
+        element.select(".manga-loader").remove()
+        return super.archiveManga(element, id)
+    }
 
     override fun chapterListSelector(): String {
         val baseSelector = super.chapterListSelector()

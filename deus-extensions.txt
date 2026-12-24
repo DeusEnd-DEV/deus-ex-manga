@@ -10,3 +10,4 @@ es/manhwaweb
 es/barmanga
 all/niadd
 all/mangadex
+es/taurusfansub
