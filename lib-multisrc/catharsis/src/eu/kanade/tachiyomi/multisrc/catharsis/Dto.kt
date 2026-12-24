@@ -51,17 +51,17 @@ class MangaDto(
         artist = artista ?: artistEn
         // The API sends the asset id, series pages its path
         thumbnailUrl = portadaUrl?.let { baseUrl.toHttpUrl().resolve(if (it.startsWith("/")) it else "/assets/$it")?.toString() }
-        genre = buildList {
+        genres = buildList {
             (tipo ?: defaultType)?.let { add(typeName(it)) }
             addAll(generos.map { it.genre.nombre })
             if (nsfw) add("+18")
-        }.distinct().joinToString().takeIf { it.isNotEmpty() }
+        }.distinct()
         description = MarkdownDescription.Builder()
             .rating(ratingAverage?.toDoubleOrNull()?.takeIf { (ratingCount ?: 0) > 0 }, max = 5, votes = ratingCount)
             .info((anioLanzamiento ?: releaseYear)?.stringOrNull?.let { "Año: $it" })
             // The site prints "None" for series without a synopsis
             .description(descripcion?.takeUnless { it == "None" })
-            .altTitles(listOfNotNull(nombreAlt1, nombreAlt2, alternativeNames) + altTitles.orEmpty(), "Nombres alternativos")
+            .altTitles(listOfNotNull(nombreAlt1, nombreAlt2, alternativeNames) + this@MangaDto.altTitles.orEmpty(), "Nombres alternativos")
             .build()
         status = when (estado?.lowercase()) {
             "curso", "ongoing" -> SManga.Status.ONGOING
@@ -127,7 +127,7 @@ class ChapterDto(
         name = titulo?.takeIf(String::isNotBlank) ?: "Capítulo $num"
         chapterNumber = numero.toFloat()
         this.dateUpload = dateUpload
-        this.scanlator = scanlator
+        this.scanlators = listOfNotNull(scanlator)
     }
 }
 

@@ -46,7 +46,7 @@ class SeriesDto(
             if (!description.isNullOrBlank()) description += "\n\n"
             description += "${intl["alternative_names"]}: $alternativeName"
         }
-        genre = genders.joinToString { it.gender.name }
+        genres = genders.map { it.gender.name }
         author = authors.joinToString { it.author.name }
         artist = artists.joinToString { it.artist.name }
     }
@@ -86,7 +86,7 @@ class ChapterDto(
     @SerialName("created_at") private val date: String,
 ) {
     fun toSChapter(seriesPath: String, seriesSlug: String, intl: Intl): SChapter = SChapter.create().apply {
-        name = "${intl["chapter"]} ${number.toString().removeSuffix(".0")}"
+        name = "${intl["chapter"]} ${this@ChapterDto.number.toString().removeSuffix(".0")}"
         if (!this@ChapterDto.name.isNullOrBlank()) {
             name += " - ${this@ChapterDto.name}"
         }

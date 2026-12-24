@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.extension.ar.mangatime
 
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
 import keiyoushi.network.Fetch
@@ -15,11 +14,10 @@ import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonRequestBody
 import keiyoushi.utils.toJsonString
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.internal.closeQuietly
 import java.io.IOException
@@ -75,27 +73,26 @@ abstract class MangaTime : KeiSource() {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val mangaUrl = getMangaUrl(manga).toHttpUrl()
         val mangaPath = mangaUrl.encodedPath
 
-        val mangaDeferred = async {
-            if (!fetchDetails) return@async manga
-            trpcQuery<SeriesSlug, SeriesDto>(
-                "content.getSeriesBySlug",
-                SeriesSlug(mangaUrl.pathSegments[1]),
-            ).toSManga()
-        }
-
-        val chaptersDeferred = async {
-            if (!fetchChapters) return@async chapters
-            trpcQuery<ChaptersQuery, ChaptersDto>(
-                "content.getChapters",
-                ChaptersQuery(mangaUrl.fragment!!, -1),
-            ).chapters.map { it.toSChapter(mangaPath) }
-        }
-
-        SMangaUpdate(mangaDeferred.await(), chaptersDeferred.await())
+        return SMangaUpdate(
+            manga = manga@{
+                if (!fetchDetails) return@manga manga
+                trpcQuery<SeriesSlug, SeriesDto>(
+                    "content.getSeriesBySlug",
+                    SeriesSlug(mangaUrl.pathSegments[1]),
+                ).toSManga()
+            },
+            chapters = chapters@{
+                if (!fetchChapters) return@chapters chapters
+                trpcQuery<ChaptersQuery, ChaptersDto>(
+                    "content.getChapters",
+                    ChaptersQuery(mangaUrl.fragment!!, -1),
+                ).chapters.map { it.toSChapter(mangaPath) }
+            },
+        )
     }
 
     // Pages
@@ -121,11 +118,12 @@ abstract class MangaTime : KeiSource() {
 
     private fun trackView(seriesId: String, chapterId: String) {
         client.newCall(
-            POST(
-                endpointUrl("content.trackView"),
-                headers,
-                TrpcEnvelope(ViewQuery(seriesId, chapterId)).toJsonString().toJsonRequestBody(),
-            ).newBuilder().fetch(Fetch.XHR).build(),
+            Request.Builder()
+                .url(endpointUrl("content.trackView"))
+                .headers(headers)
+                .post(TrpcEnvelope(ViewQuery(seriesId, chapterId)).toJsonString().toJsonRequestBody())
+                .fetch(Fetch.XHR)
+                .build(),
         ).enqueue(object : Callback {
             override fun onResponse(call: Call, response: Response) = response.closeQuietly()
             override fun onFailure(call: Call, e: IOException) {}

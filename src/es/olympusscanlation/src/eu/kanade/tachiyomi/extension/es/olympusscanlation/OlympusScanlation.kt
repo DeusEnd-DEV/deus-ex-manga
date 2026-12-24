@@ -17,8 +17,6 @@ import keiyoushi.utils.getPreferences
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonElement
 import keiyoushi.utils.toJsonString
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
@@ -91,7 +89,7 @@ abstract class OlympusScanlation : KeiSource() {
             .filter { it.type == "comic" }
             .map {
                 slugMap[it.id] = it.slug
-                it.toSManga()
+                it.toSManga(baseUrl)
             }
         preferences.slugMap = slugMap
         return MangasPage(mangaList, hasNextPage = result.hasNextPage())
@@ -105,7 +103,7 @@ abstract class OlympusScanlation : KeiSource() {
         val mangaList = result.data.filter { it.type == "comic" }
             .map {
                 slugMap[it.id] = it.slug
-                it.toSManga()
+                it.toSManga(baseUrl)
             }
         preferences.slugMap = slugMap
         return MangasPage(mangaList, result.hasNextPage())
@@ -121,7 +119,7 @@ abstract class OlympusScanlation : KeiSource() {
             }
             val paginatedList = filteredList.drop((page - 1) * 20).take(20)
             val hasNextPage = page * 20 < filteredList.size
-            return MangasPage(paginatedList.map { it.toSManga() }, hasNextPage)
+            return MangasPage(paginatedList.map { it.toSManga(baseUrl) }, hasNextPage)
         }
 
         val statusId = filters.firstInstance<StatusFilter>().id
@@ -135,7 +133,7 @@ abstract class OlympusScanlation : KeiSource() {
             Fetch.XHR,
         ).parseAs<PayloadSeriesDto>().data.series
 
-        return MangasPage(series.data.map { it.toSManga() }, series.hasNextPage())
+        return MangasPage(series.data.map { it.toSManga(baseUrl) }, series.hasNextPage())
     }
 
     override fun getMangaUrl(manga: SManga): String {
@@ -150,7 +148,7 @@ abstract class OlympusScanlation : KeiSource() {
         val slug = series.removePrefix("comic-").takeIf(String::isNotBlank) ?: return null
         val manga = client.get("$baseUrl/api/series/$slug?type=comic", Fetch.XHR).parseAs<MangaDetailDto>().data
         preferences.slugMap += manga.id to manga.slug
-        return manga.toSMangaDetails()
+        return manga.toSMangaDetails(baseUrl).apply { initialized = true }
     }
 
     override suspend fun getMangaUpdate(
@@ -163,20 +161,20 @@ abstract class OlympusScanlation : KeiSource() {
         val mangaId = if (legacy) resolveLegacy(manga).id.toString() else manga.url
         val slug = preferences.slugMap[mangaId.toInt()]!!
 
-        return coroutineScope {
-            val details = async {
+        return SMangaUpdate(
+            manga = {
                 if (fetchDetails) {
                     client.get("$baseUrl/api/series/$slug?type=comic", Fetch.XHR)
-                        .parseAs<MangaDetailDto>().data.toSMangaDetails()
+                        .parseAs<MangaDetailDto>().data.toSMangaDetails(baseUrl)
+                        .also { if (legacy) it.url = manga.url }
                 } else {
                     manga
                 }
-            }
-            val chapterList = async {
+            },
+            chapters = {
                 if (fetchChapters) fetchChapterList(slug, mangaId) else chapters
-            }
-            SMangaUpdate(details.await().also { if (legacy) it.url = manga.url }, chapterList.await())
-        }
+            },
+        )
     }
 
     private suspend fun fetchChapterList(mangaSlug: String, mangaId: String): List<SChapter> {

@@ -30,7 +30,7 @@ class MangaDto(
             this@MangaDto.status.contains("finished", ignoreCase = true) -> SManga.Status.COMPLETED
             else -> SManga.Status.UNKNOWN
         }
-        genre = genres
+        genres = this@MangaDto.genres?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
     }
 }
 
@@ -45,8 +45,8 @@ class ChapterDto(
     fun toSChapter() = SChapter.create().apply {
         url = id
         name = title
-        chapterNumber = number
-        scanlator = fansub
+        chapterNumber = this@ChapterDto.number
+        scanlators = listOf(fansub)
         dateUpload = created
     }
 }

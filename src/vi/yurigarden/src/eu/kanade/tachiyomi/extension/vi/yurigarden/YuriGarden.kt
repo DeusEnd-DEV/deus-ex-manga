@@ -20,8 +20,6 @@ import keiyoushi.utils.obj
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.runWebView
 import keiyoushi.utils.stringOrNull
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
@@ -301,7 +299,7 @@ abstract class YuriGarden :
         title = this@toSManga.title
         author = authors.joinToString { it.name }
         description = this@toSManga.description
-        genre = genres.joinToString()
+        genres = this@toSManga.genres
         status = when (this@toSManga.status) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -327,29 +325,27 @@ abstract class YuriGarden :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         loadAuthToken()
         val comicId = mangaId(manga)
-        val details = if (fetchDetails) {
-            async {
-                authenticatedGet("$apiUrl/comics/$comicId").parseAs<ComicDetail>().toSManga()
-            }
-        } else {
-            null
-        }
-        val chapterList = if (fetchChapters) {
-            async {
-                authenticatedGet("$apiUrl/chapters/comic/$comicId")
-                    .parseAs<List<ChapterData>>()
-                    .toSChapters(comicId)
-            }
-        } else {
-            null
-        }
 
-        SMangaUpdate(
-            manga = details?.await() ?: manga,
-            chapters = chapterList?.await() ?: chapters,
+        return SMangaUpdate(
+            manga = {
+                if (fetchDetails) {
+                    authenticatedGet("$apiUrl/comics/$comicId").parseAs<ComicDetail>().toSManga()
+                } else {
+                    manga
+                }
+            },
+            chapters = {
+                if (fetchChapters) {
+                    authenticatedGet("$apiUrl/chapters/comic/$comicId")
+                        .parseAs<List<ChapterData>>()
+                        .toSChapters(comicId)
+                } else {
+                    chapters
+                }
+            },
         )
     }
 
@@ -376,7 +372,7 @@ abstract class YuriGarden :
                 }
                 dateUpload = chapter.publishedAt
                 chapterNumber = chapter.order.toFloat()
-                scanlator = chapter.team?.name ?: "Unknown"
+                scanlators = listOf(chapter.team?.name ?: "Unknown")
             }
         }
 
@@ -455,22 +451,26 @@ abstract class YuriGarden :
 
         val html = client.get(baseUrl, headers, Fetch.DOCUMENT).use { it.body.string() }
 
-        val mainScript = mainScriptRegex.find(html)?.groupValues?.get(1)
-            ?: throw IOException("Không tìm thấy bundle chính")
-        val mainScriptUrl = mainScript.toHttpUrlOrNull()?.toString() ?: "$baseUrl$mainScript"
-        val mainScriptBody = client.get(mainScriptUrl, headers, Fetch.SCRIPT).use { it.body.string() }
-
-        val routeIndex = mainScriptBody.indexOf(chapterRoutePath)
-        val searchBody = if (routeIndex > 0) {
-            mainScriptBody.substring(0, routeIndex).takeLast(20_000)
-        } else {
-            mainScriptBody
+        val scriptUrls = buildList {
+            addAll(moduleScriptRegex.findAll(html).map { it.groupValues[1] }.toList())
+            addAll(assetScriptRegex.findAll(html).map { it.groupValues[1] }.toList())
         }
-        val serverFn = serverFnRegex.findAll(searchBody)
-            .lastOrNull()
-            ?.groupValues
-            ?.get(1)
-            ?: throw IOException("Không tìm thấy khóa server function")
+            .mapNotNull { it.toHttpUrlOrNull() ?: "$baseUrl$it".toHttpUrlOrNull() }
+            .filter { it.host == baseHost }
+            .distinct()
+            .take(maxScriptBundles)
+        if (scriptUrls.isEmpty()) throw IOException("Không tìm thấy bundle chính")
+
+        val serverFn = scriptUrls.firstNotNullOfOrNull { scriptUrl ->
+            val body = client.get(scriptUrl, headers, Fetch.SCRIPT).use { it.body.string() }
+            val routeIndex = body.indexOf(chapterRoutePath)
+            val searchBody = if (routeIndex > 0) {
+                body.substring(0, routeIndex).takeLast(20_000)
+            } else {
+                body
+            }
+            serverFnRegex.findAll(searchBody).lastOrNull()?.groupValues?.get(1)
+        } ?: throw IOException("Không tìm thấy khóa server function")
 
         cachedMangaTokenServerFn = serverFn
         serverFn
@@ -533,8 +533,10 @@ abstract class YuriGarden :
     private val prefShowR18 = "pref_show_r18"
     private val prefShowR18Default = false
 
-    private val mainScriptRegex = Regex("""(?:src|href)="([^"]*/assets/main-[^"]+\.js)"""")
+    private val moduleScriptRegex = Regex("""<script[^>]+type="module"[^>]+src="([^"]+\.js)"""")
+    private val assetScriptRegex = Regex("""<(?:script|link)[^>]+(?:src|href)="([^"]*/assets/[^"]+\.js)"""")
     private val serverFnRegex = Regex(
         """(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*[A-Za-z_$][\w$]*\(\{method:"GET"\}\)\.handler\([A-Za-z_$][\w$]*\("([A-Za-z0-9]+)"\)\)""",
     )
+    private val maxScriptBundles = 5
 }

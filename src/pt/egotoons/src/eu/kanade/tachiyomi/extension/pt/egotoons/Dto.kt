@@ -41,10 +41,10 @@ class MangaDto(
         title = this@MangaDto.title
         thumbnailUrl = cover?.let { baseUrl.toHttpUrl().resolve(it)?.toString() }
         description = this@MangaDto.description?.let { Jsoup.parseBodyFragment(it, baseUrl).text() }
-        genre = buildList {
+        genres = buildList {
             format?.takeIf(String::isNotBlank)?.let(::add)
             tags.mapTo(this) { it.name }
-        }.distinct().joinToString()
+        }.distinct()
         status = when (this@MangaDto.status?.lowercase()) {
             "ativo", "em andamento", "em-andamento" -> SManga.Status.ONGOING
             "finalizado", "completo" -> SManga.Status.COMPLETED
@@ -76,12 +76,12 @@ class ChapterDto(
     @SerialName("criado_em") private val createdAt: String? = null,
 ) {
     fun toSChapter() = SChapter.create().apply {
-        val slug = numberKey ?: number.removeSuffix(".00").removeSuffix(".0")
+        val slug = numberKey ?: this@ChapterDto.number.removeSuffix(".00").removeSuffix(".0")
         url = "/obra/$mangaId/capitulo/$slug"
         this.name = title?.takeIf(String::isNotBlank)
             ?: this@ChapterDto.name?.takeIf(String::isNotBlank)
             ?: "Capítulo $slug"
-        chapterNumber = number.toFloatOrNull() ?: -1F
+        chapterNumber = this@ChapterDto.number.toFloatOrNull() ?: -1F
         dateUpload = createdAt?.let(Instant::parseOrNull)?.toEpochMilliseconds() ?: 0L
     }
 }

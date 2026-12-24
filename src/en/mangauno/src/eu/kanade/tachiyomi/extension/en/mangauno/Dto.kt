@@ -86,10 +86,10 @@ class MangaDetailsDto(
         author = this@MangaDetailsDto.author?.replace(" & ", ", ")
         artist = this@MangaDetailsDto.artist?.replace(" & ", ", ")
 
-        val parsedGenres = genres?.parseAs<List<String>>() ?: emptyList()
+        val parsedGenres = this@MangaDetailsDto.genres?.parseAs<List<String>>() ?: emptyList()
         val parsedTags = tags?.parseAs<List<String>>() ?: emptyList()
         val typeName = type?.replaceFirstChar { it.uppercase() }
-        genre = (listOfNotNull(typeName) + parsedGenres + parsedTags).filter { it.isNotEmpty() }.joinToString()
+        genres = (listOfNotNull(typeName) + parsedGenres + parsedTags).filter { it.isNotEmpty() }
 
         this.status = when (this@MangaDetailsDto.status?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING
@@ -115,14 +115,14 @@ class ChapterDto(
         url = "$mangaSlug/$id"
 
         val chStr = this@ChapterDto.chapterNumber?.toFloatOrNull()?.toString()?.removeSuffix(".0")?.let { "Ch. $it" }
-        val volStr = volume?.let { "Vol. $it" }
+        val volStr = this@ChapterDto.volume?.let { "Vol. $it" }
         val unescapedTitle = title?.let { Parser.unescapeEntities(it, true).trim() }
 
         val parts = listOfNotNull(chStr, volStr, unescapedTitle).filter { it.isNotEmpty() }
         name = parts.joinToString(" — ")
         if (name.isEmpty()) name = "Chapter"
 
-        scanlator = sourceGroupName ?: source
+        scanlators = listOfNotNull(sourceGroupName ?: source)
         dateUpload = Instant.tryParse(publishedAt)
     }
 }

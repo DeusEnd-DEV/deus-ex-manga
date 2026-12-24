@@ -71,7 +71,7 @@ class SeriesDto(
         val synopsis = this@SeriesDto.description
             ?.let { Jsoup.parseBodyFragment(it).wholeText() }
             .orEmpty()
-        val altNames = altTitles.orEmpty()
+        val altNames = this@SeriesDto.altTitles.orEmpty()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
 
@@ -84,7 +84,7 @@ class SeriesDto(
             }
         }.takeIf { it.isNotEmpty() }
 
-        genre = (listOf(type) + tags.orEmpty()).distinct().joinToString()
+        genres = (listOf(type) + tags.orEmpty()).distinct()
         author = this@SeriesDto.author?.joinToString()
         artist = this@SeriesDto.artist?.joinToString()
         status = when (this@SeriesDto.status.lowercase()) {

@@ -52,7 +52,7 @@ class SeriesDto(
         title = name
         thumbnailUrl = coverUrl
         url = slug
-        genre = genres?.joinToString { it.name }
+        genres = this@SeriesDto.genres?.map { it.name }.orEmpty()
     }
 }
 
@@ -103,7 +103,7 @@ class DetailsDto(
     fun getGenres() = buildList {
         type?.let { type -> add(type.replaceFirstChar { it.uppercase() }) }
         genres?.forEach { add(it.name) }
-    }.joinToString()
+    }
 }
 
 @Serializable
@@ -141,7 +141,7 @@ class ChapterDto(
     fun toSChapter(mangaSlug: String) = SChapter.create().apply {
         url = "$mangaSlug/$id"
         name = buildString {
-            append("Capítulo ${number.toString().removeSuffix(".0")}")
+            append("Capítulo ${this@ChapterDto.number.toString().removeSuffix(".0")}")
             this@ChapterDto.name?.let { append(": $it") }
         }
         dateUpload = Instant.tryParse(publishedAt)

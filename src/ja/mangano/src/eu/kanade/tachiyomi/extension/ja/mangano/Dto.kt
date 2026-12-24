@@ -76,7 +76,7 @@ class Node(
         description = this@Node.description
         status = if (isCompleted == true) SManga.Status.COMPLETED else SManga.Status.ONGOING
         author = user?.displayName
-        genre = tags?.joinToString { it.title }
+        genres = tags?.map { it.title }.orEmpty()
     }
 }
 
@@ -155,7 +155,7 @@ class ChapterNodeX(
         val preview = if (isPreview) "🔒 (Preview) " else ""
         url = id
         name = lock + preview + title
-        chapterNumber = number?.toFloat() ?: -1f
+        chapterNumber = this@ChapterNodeX.number?.toFloat() ?: -1f
         dateUpload = Instant.tryParse(publishedAt)
     }
 }

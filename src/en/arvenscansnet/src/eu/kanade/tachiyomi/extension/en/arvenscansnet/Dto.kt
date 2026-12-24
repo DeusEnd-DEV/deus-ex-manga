@@ -54,12 +54,10 @@ class WorkDto(
         }
         description = MarkdownDescription.Builder()
             .description(this@WorkDto.description)
-            .altTitles(altTitles, "Also known as")
+            .altTitles(this@WorkDto.altTitles, "Also known as")
             .build()
-        genre = ((detailsGenres ?: genres).orEmpty().map { it.name } + tags)
+        genres = ((detailsGenres ?: this@WorkDto.genres).orEmpty().map { it.name } + tags)
             .distinctBy { it.lowercase() }
-            .joinToString()
-            .ifEmpty { null }
         memo = buildJsonObject { put("slug", slug) }
     }
 }
@@ -83,11 +81,11 @@ class ChapterDto(
         url = id
         name = buildString {
             if (coins > 0) append("🔒 ")
-            append("Chapter ", number.toString().removeSuffix(".0"))
+            append("Chapter ", this@ChapterDto.number.toString().removeSuffix(".0"))
             val chapterTitle = title.replace(WHITESPACE, " ").trim()
             if (chapterTitle.isNotEmpty()) append(" — ", chapterTitle)
         }
-        chapterNumber = number.toFloat()
+        chapterNumber = this@ChapterDto.number.toFloat()
         dateUpload = Instant.tryParse(createdAt)
     }
 }

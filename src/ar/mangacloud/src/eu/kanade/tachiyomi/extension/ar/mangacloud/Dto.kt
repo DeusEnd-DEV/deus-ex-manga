@@ -34,7 +34,7 @@ class MangaDto(
             .build()
         author = this@MangaDto.author
         artist = this@MangaDto.artist
-        genre = genres.joinToString()
+        genres = this@MangaDto.genres
         status = when (this@MangaDto.status) {
             "مستمر" -> SManga.Status.ONGOING
             "مكتمل" -> SManga.Status.COMPLETED

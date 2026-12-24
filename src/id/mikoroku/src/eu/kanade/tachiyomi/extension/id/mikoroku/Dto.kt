@@ -60,10 +60,8 @@ class MangaDto(
         thumbnailUrl = cover?.takeIf { it.isNotEmpty() } ?: img?.takeIf { it.isNotEmpty() }
         author = this@MangaDto.author?.takeIf { it.isNotEmpty() }
         artist = this@MangaDto.artist?.takeIf { it.isNotEmpty() }
-        genre = (listOfNotNull(type?.toTypeName()) + demographic.orEmpty() + genres.orEmpty() + tags.orEmpty() + femaleTags.orEmpty() + maleTags.orEmpty())
+        genres = (listOfNotNull(type?.toTypeName()) + demographic.orEmpty() + this@MangaDto.genres.orEmpty() + tags.orEmpty() + femaleTags.orEmpty() + maleTags.orEmpty())
             .distinctBy { it.lowercase() }
-            .joinToString()
-            .takeIf { it.isNotEmpty() }
         status = when (this@MangaDto.status) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -72,7 +70,7 @@ class MangaDto(
             else -> SManga.Status.UNKNOWN
         }
         description = MarkdownDescription.Builder()
-            .rating(rating?.takeIf { it > 0 })
+            .rating(this@MangaDto.rating?.takeIf { it > 0 })
             .info(type?.toTypeName(), publication)
             .description(desc?.let { Jsoup.parseBodyFragment(it).body() })
             .field("Serialization", serialization)

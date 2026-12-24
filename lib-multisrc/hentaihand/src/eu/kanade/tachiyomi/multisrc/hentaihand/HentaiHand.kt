@@ -5,7 +5,6 @@ import android.text.InputType
 import android.util.LruCache
 import androidx.preference.EditTextPreference
 import androidx.preference.PreferenceScreen
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -20,12 +19,11 @@ import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonRequestBody
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 
@@ -76,11 +74,13 @@ abstract class HentaiHand :
 
     // Search
 
+    private class CachedQueryLookup(val value: Pair<String, Int>?)
+
     // filter query needs to be resolved to an ID
     // Returns the exact match when present, else the first match,
     // or null if there are no results
     private val filterIdCache = LruCache<String, Int>(100)
-    private val queryIdCache = LruCache<String, Pair<String, Int>>(20)
+    private val queryIdCache = LruCache<String, CachedQueryLookup>(20)
 
     private suspend fun lookupFilterId(query: String, uri: String, exactMatchOnly: Boolean = false): Int? {
         val key = "$uri:$query"
@@ -113,18 +113,27 @@ abstract class HentaiHand :
         val trimmedQuery = query.trim()
         val cacheKey = trimmedQuery.lowercase()
         val queryFilter: Pair<String, Int>? = if (trimmedQuery.isNotEmpty() && !hasLookupState) {
-            queryIdCache.get(cacheKey) ?: run {
+            val cached = queryIdCache.get(cacheKey)
+            if (cached != null) {
+                cached.value
+            } else {
                 var resolved: Pair<String, Int>? = null
+                var failed = false
                 for (uri in QUERY_LOOKUP_URIS) {
                     val id = try {
                         lookupFilterId(trimmedQuery, uri, exactMatchOnly = true)
                     } catch (e: Exception) {
+                        failed = true
                         null
                     } ?: continue
                     resolved = uri to id
                     break
                 }
-                resolved?.also { queryIdCache.put(cacheKey, it) }
+                // Don't cache a miss caused by a transient failure
+                if (!failed) {
+                    queryIdCache.put(cacheKey, CachedQueryLookup(resolved))
+                }
+                resolved
             }
         } else {
             null
@@ -191,11 +200,10 @@ abstract class HentaiHand :
             )
         }
 
-        return coroutineScope {
-            val details = async { if (fetchDetails) client.get("$baseUrl/api/comics/$slug", Fetch.XHR).parseAs<MangaDetailsResponseDto>().toSMangaDetails() else manga }
-            val chapterList = async { if (fetchChapters) client.get("$baseUrl/api/comics/$slug/chapters", Fetch.XHR).parseAs<ChapterListResponseDto>().map { it.toSChapter(slug) } else chapters }
-            SMangaUpdate(details.await(), chapterList.await())
-        }
+        return SMangaUpdate(
+            manga = { if (fetchDetails) client.get("$baseUrl/api/comics/$slug", Fetch.XHR).parseAs<MangaDetailsResponseDto>().toSMangaDetails() else manga },
+            chapters = { if (fetchChapters) client.get("$baseUrl/api/comics/$slug/chapters", Fetch.XHR).parseAs<ChapterListResponseDto>().map { it.toSChapter(slug) } else chapters },
+        )
     }
 
     // Pages
@@ -224,7 +232,13 @@ abstract class HentaiHand :
 
     private fun login(chain: Interceptor.Chain, username: String, password: String): String {
         val body = LoginRequestDto(username, password, rememberMe = true).toJsonRequestBody()
-        val response = chain.proceed(POST("$baseUrl/api/login", headers.newBuilder().set("Origin", baseUrl).build(), body))
+        val response = chain.proceed(
+            Request.Builder()
+                .url("$baseUrl/api/login")
+                .headers(headers.newBuilder().set("Origin", baseUrl).build())
+                .post(body)
+                .build(),
+        )
         if (response.code == 401) {
             throw IOException("Failed to login, check if username and password are correct")
         }

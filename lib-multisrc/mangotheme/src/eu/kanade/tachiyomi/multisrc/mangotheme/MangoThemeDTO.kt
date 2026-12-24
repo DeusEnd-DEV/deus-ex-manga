@@ -82,9 +82,7 @@ class MangoThemeMangaDto(
         )
         thumbnailUrl = (coverImage ?: bannerImage).toAbsoluteUrl(cdnUrl)
         description = this@MangoThemeMangaDto.description?.takeIf { it.isNotBlank() }
-        genre = tags.map { it.name.trim() }
-            .takeIf { it.isNotEmpty() }
-            ?.joinToString()
+        genres = tags.map { it.name.trim() }
         status = parseStatus(statusName, statusId)
     }
 }
@@ -120,9 +118,9 @@ class MangoThemeChapterDto(
     val totalPages: Int? = null,
 ) {
     fun toSChapter(mangaSlug: String? = null): SChapter = SChapter.create().apply {
-        val formattedNumber = number.formatChapterNumber()
+        val formattedNumber = this@MangoThemeChapterDto.number.formatChapterNumber()
         name = "Capitulo $formattedNumber"
-        chapterNumber = number.toFloatOrNull() ?: -1f
+        chapterNumber = this@MangoThemeChapterDto.number.toFloatOrNull() ?: -1f
         url = buildInternalChapterUrl(
             mangaId = mangaId,
             chapterNumber = formattedNumber,

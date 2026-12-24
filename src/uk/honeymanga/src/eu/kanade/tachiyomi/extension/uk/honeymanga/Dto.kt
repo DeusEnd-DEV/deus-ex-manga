@@ -65,11 +65,11 @@ class CompleteMangaDto(
         thumbnailUrl = "$imageUrl/$posterId"
         url = id // old format: "$baseUrl/book/$id"
         description = this@CompleteMangaDto.description
-        genre = buildList {
+        genres = buildList {
             adult?.takeIf { it == "18+" }?.let { add(it) }
             add(type)
             addAll(genresAndTags.orEmpty())
-        }.joinToString()
+        }
         artist = artists?.joinToString()
         author = authors?.joinToString()
         status = when (titleStatus.orEmpty()) {
@@ -108,7 +108,7 @@ class ChapterResponseList(
         val titleCheck = if (title in invalidTitles || title.contains("Розділ", ignoreCase = true)) "" else " $title"
         return SChapter.create().apply {
             url = id // old format: "$baseUrl/read/$id/$mangaId"
-            name = "${prefix}Том $volume - Розділ $chapterNum$suffix$titleCheck"
+            name = "${prefix}Том ${this@ChapterResponseList.volume} - Розділ $chapterNum$suffix$titleCheck"
             chapterNumber = if (subChapterNum == 0) {
                 chapterNum.toFloat()
             } else {

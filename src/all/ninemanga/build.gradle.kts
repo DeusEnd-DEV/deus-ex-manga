@@ -18,7 +18,6 @@ keiyoushi {
     name = "NineManga"
     versionCode = 1000 * ownRevision + niaddVersionCode
     contentWarning = ContentWarning.MIXED
-    libVersion = "1.6"
 
     // IDs de la antigua NineManga: MD5 de "ninemanga<xx>/<idioma>/1", salvo pt-BR, que era fijo.
     source {

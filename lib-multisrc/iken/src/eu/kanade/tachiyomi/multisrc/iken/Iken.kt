@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.multisrc.iken
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -18,13 +17,12 @@ import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
 import keiyoushi.source.model.SManga
 import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.int
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.string
 import keiyoushi.utils.toJsonRequestBody
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
@@ -32,6 +30,8 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.internal.closeQuietly
 import java.io.IOException
@@ -44,6 +44,28 @@ abstract class Iken :
 
     protected open val apiUrl: String
         get() = baseUrl.replace("https://", "https://api.")
+
+    // The site's shield rejects requests that have no cookie of it with a 403, while a browser's
+    // first visit gets a challenge that sets one. Load the home page to get the cookie, then retry.
+    private fun HttpUrl.hasShieldCookie() = client.cookieJar.loadForRequest(this)
+        .any { it.name.contains(SHIELD_COOKIE) }
+
+    override fun OkHttpClient.Builder.configureClient(): OkHttpClient.Builder = addInterceptor { chain ->
+        val request = chain.request()
+        val response = chain.proceed(request)
+
+        if (response.code == 403 && !request.url.hasShieldCookie()) {
+            response.close()
+            val homeRequest = Request.Builder()
+                .url(baseUrl)
+                .headers(headers)
+                .fetch(Fetch.DOCUMENT)
+                .build()
+            chain.proceed(homeRequest).close()
+            return@addInterceptor chain.proceed(request)
+        }
+        response
+    }
 
     private val preferences: SharedPreferences by getPreferencesLazy()
 
@@ -77,6 +99,7 @@ abstract class Iken :
      * using the novel ids from `api/posts`.
      */
     protected open val hideNovelsListedAsComics = false
+    protected open val chapterPagesFromHtml = false
 
     // ============================== Popular ==============================
 
@@ -284,54 +307,38 @@ abstract class Iken :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val slug = manga.url.substringBeforeLast("#")
         val id = manga.url.substringAfterLast("#")
 
-        if (useChaptersApi) {
-            var mangaChapters: List<SChapter> = emptyList()
+        val details = if (fetchDetails || !useChaptersApi) getMangaDetails(slug) else null
 
-            val mangaDeferred = async {
-                if (fetchDetails) {
-                    val details = getMangaDetails(slug)
-                    mangaChapters = details.post.chapters.getVisible(slug)
-                    details.post.toSManga()
-                } else {
-                    manga
-                }
-            }
-            val chaptersDeferred = async {
-                if (fetchChapters) {
+        // Switch to chapters endpoint if mismatch detected
+        val total = details?.totalChapterCount
+        if (!useChaptersApi && details != null && total != null && total > details.post.chapters.size) useChaptersApi = true
+        val chaptersApi = useChaptersApi
+
+        return SMangaUpdate(
+            manga = { details?.post?.toSManga() ?: manga },
+            chapters = {
+                if (!chaptersApi) {
+                    details!!.post.chapters.getVisible(slug)
+                } else if (fetchChapters) {
                     val response = client.get("$apiUrl/api/chapters?postId=$id", Fetch.XHR)
-                    val chapterData = response.parseAs<ChapterDto>().post
-                    chapterData.chapters.getVisible(slug)
+                    val chaptersResult = response.parseAs<ChapterDto>().post.chapters.getVisible(slug)
+                    val mangaChapters = details?.post?.chapters?.getVisible(slug).orEmpty()
+                    // Revert to manga object chapters just in case
+                    if (chaptersResult.size <= mangaChapters.size) {
+                        useChaptersApi = false
+                        mangaChapters
+                    } else {
+                        chaptersResult
+                    }
                 } else {
                     chapters
                 }
-            }
-            val updatedManga = mangaDeferred.await()
-            val chaptersResult = chaptersDeferred.await()
-            // Revert to manga object chapters just in case
-            val updatedChapters = if (chaptersResult.size <= mangaChapters.size) {
-                useChaptersApi = false
-                mangaChapters
-            } else {
-                chaptersResult
-            }
-            SMangaUpdate(updatedManga, updatedChapters)
-        } else {
-            val details = getMangaDetails(slug)
-            val updatedManga = details.post.toSManga()
-
-            // Switch to chapters endpoint if mismatch detected
-            if (!useChaptersApi && details.totalChapterCount?.let { it > details.post.chapters.size } ?: false) {
-                useChaptersApi = true
-                getMangaUpdate(updatedManga, chapters, fetchDetails, fetchChapters)
-            } else {
-                val updatedChapters = details.post.chapters.getVisible(slug)
-                SMangaUpdate(updatedManga, updatedChapters)
-            }
-        }
+            },
+        )
     }
 
     // ========================= Related Manga =========================
@@ -357,6 +364,13 @@ abstract class Iken :
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val id = chapter.memo["id"]?.int ?: throw Exception("Refresh Chapter List")
+        if (chapterPagesFromHtml) {
+            val urls = client.get(getChapterUrl(chapter), Fetch.DOCUMENT).asJsoup()
+                .select("img[data-reader-page-image], .comic-images-wrapper img")
+                .map { it.absUrl("src") }
+            updateViews(null, id)
+            return urls.mapIndexed { idx, url -> Page(idx, imageUrl = url) }
+        }
         val response = client.get("$apiUrl/api/chapter?chapterId=$id", Fetch.XHR)
 
         val data = response.parseAs<PageResponse>().chapter
@@ -400,11 +414,12 @@ abstract class Iken :
         if (!sendUpdateViews || (postId ?: chapterId) == null) return
 
         client.newCall(
-            POST(
-                "$apiUrl/api/analytics/updateViews",
-                headers,
-                ViewQuery(postId, chapterId).toJsonRequestBody(),
-            ).newBuilder().fetch(Fetch.XHR).build(),
+            Request.Builder()
+                .url("$apiUrl/api/analytics/updateViews")
+                .headers(headers)
+                .post(ViewQuery(postId, chapterId).toJsonRequestBody())
+                .fetch(Fetch.XHR)
+                .build(),
         ).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = Unit
             override fun onResponse(call: Call, response: Response) {
@@ -426,6 +441,7 @@ abstract class Iken :
     companion object {
         const val SHOW_LOCKED_CHAPTER_PREF_KEY = "pref_show_locked_chapters"
         const val USE_CHAPTERS_API_PREF_KEY = "pref_use_chapters_api"
+        private const val SHIELD_COOKIE = "vShield"
         val NUMBER_REGEX = Regex("\\d+")
     }
 }

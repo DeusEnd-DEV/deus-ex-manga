@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.extension.pt.kuromangas
 import android.text.InputType
 import androidx.preference.EditTextPreference
 import androidx.preference.PreferenceScreen
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
@@ -27,6 +26,7 @@ import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.IOException
 
 @Source
@@ -101,35 +101,36 @@ abstract class KuroMangas :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ) = coroutineScope {
+    ): SMangaUpdate {
         val mangaId = manga.url.substringAfterLast("/").toInt()
         val mangaUrl = "$apiUrl/mangas/$mangaId"
 
-        val updatedManga = async {
-            if (fetchDetails) {
-                client.get(mangaUrl, Fetch.XHR)
-                    .parseAs<MangaDetailsResponse>()
-                    .manga.toSManga(cdnUrl)
-            } else {
-                manga
-            }
-        }
-
-        val updatedChapters = async {
-            if (fetchChapters) {
-                val firstPage = fetchChapterPage(mangaUrl, 1)
-                val extra = (2..(firstPage.pagination.totalPages ?: 0)).map { page ->
-                    async { fetchChapterPage(mangaUrl, page).chapters }
+        return SMangaUpdate(
+            manga = {
+                if (fetchDetails) {
+                    client.get(mangaUrl, Fetch.XHR)
+                        .parseAs<MangaDetailsResponse>()
+                        .manga.toSManga(cdnUrl)
+                } else {
+                    manga
                 }
-                (firstPage.chapters + extra.awaitAll().flatten())
-                    .map { it.toSChapter(mangaId) }
-                    .sortedByDescending { it.chapterNumber }
-            } else {
-                chapters
-            }
-        }
-
-        SMangaUpdate(updatedManga.await(), updatedChapters.await())
+            },
+            chapters = {
+                if (fetchChapters) {
+                    coroutineScope {
+                        val firstPage = fetchChapterPage(mangaUrl, 1)
+                        val extra = (2..(firstPage.pagination.totalPages ?: 0)).map { page ->
+                            async { fetchChapterPage(mangaUrl, page).chapters }
+                        }
+                        (firstPage.chapters + extra.awaitAll().flatten())
+                            .map { it.toSChapter(mangaId) }
+                            .sortedByDescending { it.chapterNumber }
+                    }
+                } else {
+                    chapters
+                }
+            },
+        )
     }
 
     private suspend fun fetchChapterPage(mangaUrl: String, page: Int): ChaptersResponse {
@@ -184,7 +185,12 @@ abstract class KuroMangas :
         }
 
         val requestBody = LoginBody(email, password).toJsonRequestBody()
-        val request = POST("$apiUrl/auth/login", headers, requestBody).newBuilder().fetch(Fetch.XHR).build()
+        val request = Request.Builder()
+            .url("$apiUrl/auth/login")
+            .headers(headers)
+            .post(requestBody)
+            .fetch(Fetch.XHR)
+            .build()
         network.client.newCall(request).execute().close()
 
         return hasSession()

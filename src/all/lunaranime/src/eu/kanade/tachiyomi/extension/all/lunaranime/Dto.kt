@@ -48,7 +48,7 @@ class LunarMangaDto(
         artist = this@LunarMangaDto.artist?.trim()
 
         description = MarkdownDescription.Builder()
-            .info(rating, publicationYear?.toString(), publisher, serialization.takeIf { it != publisher })
+            .info(this@LunarMangaDto.rating, publicationYear?.toString(), publisher, serialization.takeIf { it != publisher })
             .description(this@LunarMangaDto.description)
             .altTitles(alternativeTitles?.parseAs<List<String>>().orEmpty())
             .build()
@@ -61,14 +61,14 @@ class LunarMangaDto(
             else -> SManga.Status.UNKNOWN
         }
 
-        genre = buildList {
+        genres = buildList {
             demographic?.takeIf { it.isNotBlank() }?.let { d ->
                 add(d.replaceFirstChar { it.titlecase(Locale.ROOT) })
             }
 
-            genres?.let { addAll(it.parseAs<List<String>>()) }
+            this@LunarMangaDto.genres?.let { addAll(it.parseAs<List<String>>()) }
             themes?.let { addAll(it.parseAs<List<String>>()) }
-        }.filter { it.isNotBlank() }.distinct().joinToString().ifEmpty { null }
+        }.filter { it.isNotBlank() }.distinct()
     }
 }
 
@@ -87,7 +87,7 @@ class LunarChapterDto(
     @SerialName("uploader_profile") val uploaderProfile: LunarUploaderDto?,
 ) {
     fun toSChapter(mangaSlug: String, isLocked: Boolean, showLanguage: Boolean): SChapter = SChapter.create().apply {
-        url = "/manga/$mangaSlug/$chapter?lang=$language"
+        url = "/manga/$mangaSlug/$chapter?lang=${this@LunarChapterDto.language}"
         val prefix = if (isLocked) "🔒 " else ""
         val chapterName = chapter.removeSuffix(".00").removeSuffix(".0")
         val chapterNum = "Chapter $chapterName"
@@ -104,29 +104,65 @@ class LunarChapterDto(
         }
         (chapter.toFloatOrNull() ?: this@LunarChapterDto.chapterNumber)?.let { chapterNumber = it }
         dateUpload = Instant.tryParse(uploadedAt)
-        val languageCode = language.uppercase(Locale.ROOT)
+        val languageCode = this@LunarChapterDto.language.uppercase(Locale.ROOT)
         val uploader = uploaderProfile?.username?.takeIf { it.isNotBlank() }
-        scanlator = when {
-            uploader == null -> languageCode
-            showLanguage -> "$uploader ($languageCode)"
-            else -> uploader
-        }
+        scanlators = listOf(
+            when {
+                uploader == null -> languageCode
+                showLanguage -> "$uploader ($languageCode)"
+                else -> uploader
+            },
+        )
     }
 }
 
 @Serializable
-class LunarReaderState(
-    val pages: List<String>? = null,
-    val veils: List<String> = emptyList(),
-    val bottom: Boolean = false,
-    val price: Int? = null,
-    val balance: Int? = null,
-    val reason: String? = null,
-    val message: String? = null,
-    val check: Boolean = false,
-    val turnstile: Boolean = false,
-    val area: String? = null,
+class LunarPageList(
+    val slug: String?,
+    val data: LunarPageListData?,
+    val veil: List<String?>?,
+    @SerialName("cache_status") val cacheStatus: String?,
 )
+
+@Serializable
+class LunarPageListData(
+    val language: String?,
+    val images: List<String>?,
+    @SerialName("session_data") val sessionData: String?,
+    @SerialName("is_coming_soon") val isComingSoon: Boolean?,
+)
+
+@Serializable
+class LunarAccountOnly(@SerialName("account_only") val isAccountOnly: Boolean)
+
+@Serializable
+class LunarRefusal(
+    val message: String?,
+    private val error: String?,
+    private val reason: String?,
+    @SerialName("account_only") private val isAccountOnly: Boolean?,
+    @SerialName("is_password_protected") private val hasPassword: Boolean?,
+    @SerialName("is_points_locked") private val hasPrice: Boolean?,
+    private val price: Int?,
+    private val balance: Int?,
+    @SerialName("lock_groups") private val lockGroups: List<LunarLockGroup>?,
+) {
+    val pointsLock: LunarLock?
+        get() = LunarLock("points", price, balance).takeIf { hasPrice == true }
+            ?: lockGroups.orEmpty().flatMap { it.options }.find { it.step == "points" }
+
+    val needsAccount get() = isAccountOnly == true || reason?.contains("account") == true
+
+    val needsPassword get() = hasPassword == true
+
+    val isTokenRefused get() = error?.contains("token", ignoreCase = true) == true
+}
+
+@Serializable
+class LunarLockGroup(val options: List<LunarLock>)
+
+@Serializable
+class LunarLock(val step: String, val price: Int?, val balance: Int?)
 
 @Serializable
 class LunarAdPoints(val points: Int)

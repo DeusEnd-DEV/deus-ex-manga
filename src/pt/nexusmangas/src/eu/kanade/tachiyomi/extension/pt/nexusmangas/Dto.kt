@@ -39,11 +39,11 @@ class WorkDto(
             .altTitles(listOfNotNull(alternativeTitle), "Título alternativo")
             .field("Scan", scan?.name)
             .build()
-        genre = buildList {
+        genres = buildList {
             type?.let(::add)
             demographic?.takeIf { it != "NONE" }?.let(::add)
             workGenres.mapNotNullTo(this) { it.genres?.name }
-        }.map(::humanize).distinct().joinToString()
+        }.map(::humanize).distinct()
         status = when (this@WorkDto.status) {
             "RELEASING" -> SManga.Status.ONGOING
             "COMPLETED" -> SManga.Status.COMPLETED
@@ -78,13 +78,13 @@ class ChapterDto(
     @SerialName("published_at") private val publishedAt: String?,
 ) {
     fun toSChapter(workSlug: String) = SChapter.create().apply {
-        val numberLabel = number?.toString()?.removeSuffix(".0")
+        val numberLabel = this@ChapterDto.number?.toString()?.removeSuffix(".0")
         url = if (numberLabel != null) "/capitulo/$workSlug/$numberLabel" else "${NexusMangas.READ_PATH}$id"
         name = buildString {
             append(numberLabel?.let { "Capítulo $it" } ?: label!!)
             this@ChapterDto.title?.takeIf(String::isNotBlank)?.let { append(" - $it") }
         }
-        number?.let { chapterNumber = it }
+        this@ChapterDto.number?.let { chapterNumber = it }
         dateUpload = Instant.tryParse(publishedAt)
     }
 }

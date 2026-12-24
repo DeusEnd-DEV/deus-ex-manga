@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.extension.all.mangaball
 
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
@@ -23,13 +22,12 @@ import keiyoushi.utils.getString
 import keiyoushi.utils.getStringOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonString
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -200,27 +198,14 @@ abstract class MangaBall :
         fetchChapters: Boolean,
     ): SMangaUpdate {
         val titleId = manga.memo.getStringOrNull("id")
+        // Entries saved by older versions have no id in memo, so one details fetch is needed to
+        // resolve it. Returning that manga persists the id, saving the fetch on later refreshes.
+        val resolved = if (titleId == null) getMangaDetails(manga.url) else null
 
-        return if (fetchChapters && titleId != null) {
-            coroutineScope {
-                val mangaDeferred = async { if (fetchDetails) getMangaDetails(titleId) else manga }
-                val chaptersDeferred = async { getChapterList(titleId) }
-
-                SMangaUpdate(mangaDeferred.await(), chaptersDeferred.await())
-            }
-        } else {
-            // Entries saved by older versions have no id in memo, so one details fetch is needed to
-            // resolve it. Returning that manga persists the id, saving the fetch on later refreshes.
-            val updatedManga = if (titleId == null || fetchDetails) getMangaDetails(titleId ?: manga.url) else manga
-
-            val updatedChapters = if (fetchChapters) {
-                getChapterList(updatedManga.memo.getString("id"))
-            } else {
-                chapters
-            }
-
-            SMangaUpdate(updatedManga, updatedChapters)
-        }
+        return SMangaUpdate(
+            manga = { resolved ?: if (fetchDetails) getMangaDetails(manga.memo.getString("id")) else manga },
+            chapters = { if (fetchChapters) getChapterList(titleId ?: resolved!!.memo.getString("id")) else chapters },
+        )
     }
 
     private suspend fun getChapterList(titleId: String): List<SChapter> {
@@ -231,7 +216,7 @@ abstract class MangaBall :
             .data
             .mapNotNull { it.toSChapter(siteLang) }
 
-        preferences.rememberScanlators(chapters.mapNotNull { it.scanlator })
+        preferences.rememberScanlators(chapters.flatMap { it.scanlators })
 
         return chapters.filterBlacklistedScanlators(preferences.scanlatorBlacklist())
     }
@@ -254,7 +239,12 @@ abstract class MangaBall :
 
     private fun updateViews(chapterId: String) {
         val body = ViewRequest(chapterId, "chapter").toJsonBody()
-        val request = POST("$baseUrl/api/v1/views/update", headers, body).newBuilder().fetch(Fetch.XHR).build()
+        val request = Request.Builder()
+            .url("$baseUrl/api/v1/views/update")
+            .headers(headers)
+            .post(body)
+            .fetch(Fetch.XHR)
+            .build()
 
         client.newCall(request)
             .enqueue(

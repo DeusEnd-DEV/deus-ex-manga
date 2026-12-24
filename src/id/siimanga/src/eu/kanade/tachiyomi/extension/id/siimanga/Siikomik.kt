@@ -2,11 +2,11 @@ package eu.kanade.tachiyomi.extension.id.siimanga
 
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import keiyoushi.network.get
@@ -21,13 +21,12 @@ import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stringOrNull
 import keiyoushi.utils.toJsonElement
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 import kotlin.time.Clock
@@ -81,22 +80,29 @@ abstract class Siikomik :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val path = manga.path
         val comicUrl = comicUrl(path.slug())
         val page = getMangaUrl(manga)
-        val detailsDeferred = if (fetchDetails) async { client.get(comicUrl, Fetch.XHR.from(page)).parseAs<ComicDto>() } else null
-        val chaptersDeferred = if (fetchChapters) {
-            async {
-                client.get(comicUrl.newBuilder().addPathSegment("chapters").build(), Fetch.XHR.from(page))
-                    .parseAs<ChapterListDto>().items
-                    .filter { showLocked || !it.isLocked }
-                    .map { it.toSChapter(path) }
-            }
-        } else {
-            null
-        }
-        SMangaUpdate(detailsDeferred?.await()?.applyTo(manga, baseUrl) ?: manga, chaptersDeferred?.await() ?: chapters)
+        return SMangaUpdate(
+            manga = {
+                if (fetchDetails) {
+                    client.get(comicUrl, Fetch.XHR.from(page)).parseAs<ComicDto>().applyTo(manga, baseUrl)
+                } else {
+                    manga
+                }
+            },
+            chapters = {
+                if (fetchChapters) {
+                    client.get(comicUrl.newBuilder().addPathSegment("chapters").build(), Fetch.XHR.from(page))
+                        .parseAs<ChapterListDto>().items
+                        .filter { showLocked || !it.isLocked }
+                        .map { it.toSChapter(path) }
+                } else {
+                    chapters
+                }
+            },
+        )
     }
 
     override fun getMangaUrl(manga: SManga): String = baseUrl.toHttpUrl().resolve(manga.path)!!.toString()
@@ -162,7 +168,14 @@ abstract class Siikomik :
     }
 
     private fun apiCall(url: HttpUrl): Response {
-        val response = client.newCall(GET(url, headers).newBuilder().fetch(Fetch.XHR).build()).execute()
+        val response = client.newCall(
+            Request.Builder()
+                .url(url)
+                .headers(headers)
+                .cacheControl(DEFAULT_CACHE_CONTROL)
+                .fetch(Fetch.XHR)
+                .build(),
+        ).execute()
         if (!response.isSuccessful) {
             response.close()
             throw HttpException(response.code)

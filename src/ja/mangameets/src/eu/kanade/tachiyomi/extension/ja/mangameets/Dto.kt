@@ -102,7 +102,7 @@ class DetailsResponse(
         author = data.attributes.authors?.joinToString()
         artist = data.attributes.authors?.joinToString()
         description = data.attributes.outline
-        genre = data.relationships.comicGenre?.data?.id?.let { genreMap[it] }
+        genres = listOfNotNull(data.relationships.comicGenre?.data?.id?.let { genreMap[it] })
         status = if (data.attributes.finished == true) SManga.Status.COMPLETED else SManga.Status.ONGOING
         thumbnailUrl = data.relationships.thumbnailImage?.data?.id?.let { imageMap[it] }
     }
@@ -154,7 +154,7 @@ class EpisodeAttributes(
     fun toSChapter(dirName: String) = SChapter.create().apply {
         val chapterTitle = if (!title.isNullOrEmpty()) " - $title" else ""
         url = key // chapter uuid
-        name = "Chapter $volume$chapterTitle"
+        name = "Chapter ${this@EpisodeAttributes.volume}$chapterTitle"
         dateUpload = Instant.tryParse(publishedAt)
         chapterNumber = sortVolume.toFloat()
         memo = buildJsonObject {

@@ -7,12 +7,11 @@ import androidx.preference.ListPreference
 import androidx.preference.MultiSelectListPreference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import keiyoushi.network.get
@@ -533,14 +532,15 @@ abstract class MangaDot :
                 client.get(volumesUrl, Fetch.XHR).use { response ->
                     response.parseAs<List<Volume>>()
                         .filter { it.language == null || it.language.equals(lang, true) || it.language.equals(queryLang, true) }
-                        .map { volume ->
+                        .map { vol ->
                             SChapter.create().apply {
-                                url = ChapterUrl(volume.id.toString(), volume.source, true).toJsonString()
-                                name = "Volume ${(volume.volume ?: 0f).toString().removeSuffix(".0")}"
+                                url = ChapterUrl(vol.id.toString(), vol.source, true).toJsonString()
+                                name = "Volume ${(vol.volume ?: 0f).toString().removeSuffix(".0")}"
                                 chapterNumber = 0f
-                                scanlator = volume.groups.map { it.name }.takeIf { it.isNotEmpty() }?.joinToString(" • ")
-                                    ?: (volume.group ?: volume.scanlator)?.takeIf { it.isNotBlank() }
-                                dateUpload = Instant.tryParse(volume.date?.replace(" ", "T"))
+                                scanlators = vol.groups.map { it.name }.ifEmpty {
+                                    listOfNotNull((vol.group ?: vol.scanlator)?.takeIf { it.isNotBlank() })
+                                }
+                                dateUpload = Instant.tryParse(vol.date?.replace(" ", "T"))
                             }
                         }
                 }
@@ -584,7 +584,7 @@ abstract class MangaDot :
 
                 for (pattern in fullPriorityPatterns) {
                     val match = chapterGroup.find { ch ->
-                        ch.scanlator?.lowercase()?.let { s -> pattern.containsMatchIn(s) } == true
+                        ch.scanlators.any { s -> pattern.containsMatchIn(s.lowercase()) }
                     }
                     if (match != null) {
                         selectedChapter = match
@@ -603,9 +603,9 @@ abstract class MangaDot :
             allChapters
         }
 
-        val hasScanlator = finalChapters.any { it.scanlator != null }
+        val hasScanlator = finalChapters.any { it.scanlators.isNotEmpty() }
         if (hasScanlator) {
-            finalChapters.forEach { it.scanlator = it.scanlator ?: "\u200B" }
+            finalChapters.forEach { it.scanlators = it.scanlators.ifEmpty { listOf("\u200B") } }
         }
 
         finalChapters
@@ -628,8 +628,9 @@ abstract class MangaDot :
                             append(name.trim())
                         }
                         chapterNumber = chapter.number ?: 0f
-                        scanlator = chapter.groups.map { it.name }.takeIf { it.isNotEmpty() }?.joinToString(" • ")
-                            ?: (chapter.group ?: chapter.scanlator)?.takeIf { it.isNotBlank() }
+                        scanlators = chapter.groups.map { it.name }.ifEmpty {
+                            listOfNotNull((chapter.group ?: chapter.scanlator)?.takeIf { it.isNotBlank() })
+                        }
                         dateUpload = Instant.tryParse(chapter.date?.replace(" ", "T"))
                     }
                 }
@@ -679,7 +680,12 @@ abstract class MangaDot :
 
     private fun countViews(mangaId: Int) {
         val url = "$baseUrl/api/manga/$mangaId/view"
-        val request = POST(url, headers, FormBody.Builder().build()).newBuilder().fetch(Fetch.XHR).build()
+        val request = Request.Builder()
+            .url(url)
+            .headers(headers)
+            .post(FormBody.Builder().build())
+            .fetch(Fetch.XHR)
+            .build()
         client.newCall(request).enqueue(object : Callback {
             override fun onResponse(call: Call, response: Response) {
                 response.use {
@@ -697,7 +703,11 @@ abstract class MangaDot :
 
     override fun getImageRequest(page: Page): Request {
         val referer = page.url.substringBeforeLast("#")
-        return GET(page.imageUrl!!, headers.newBuilder().set("Referer", referer).build())
+        return Request.Builder()
+            .url(page.imageUrl!!)
+            .headers(headers.newBuilder().set("Referer", referer).build())
+            .cacheControl(DEFAULT_CACHE_CONTROL)
+            .build()
     }
 
     // ============================ Preferences ============================

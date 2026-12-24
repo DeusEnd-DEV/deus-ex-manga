@@ -66,8 +66,7 @@ abstract class HentaiFC : KeiSource() {
             author = document.select(".d-cell.value.authors a.author").eachText()
                 .joinToString(", ").ifEmpty { null }
             artist = author
-            genre = document.select(".genres a[href*=/tag/]").eachText()
-                .joinToString(", ").ifEmpty { null }
+            genres = document.select(".genres a[href*=/tag/]").eachText()
             if (thumbnailUrl.isNullOrEmpty()) {
                 thumbnailUrl = document.selectFirst(".thumbs .wrap_item img")
                     ?.let { it.attr("data-src").ifEmpty { it.attr("src") } }
@@ -88,11 +87,11 @@ abstract class HentaiFC : KeiSource() {
             .map { it.substringBefore("#").substringBefore("?") }
             .distinct()
             .mapNotNull { href ->
-                val number = href.substringAfterLast("/c").toFloatOrNull() ?: return@mapNotNull null
+                val chapterNo = href.substringAfterLast("/c").toDoubleOrNull() ?: return@mapNotNull null
                 SChapter.create().apply {
                     url = href.toHttpUrl().encodedPath.removePrefix("/")
-                    name = "Chapter ${number.toInt()}"
-                    chapterNumber = number
+                    name = "Chapter ${chapterNo.toInt()}"
+                    number = chapterNo
                     dateUpload = date
                 }
             }
@@ -126,7 +125,7 @@ abstract class HentaiFC : KeiSource() {
         check(rawTitle.isNotBlank()) { "Empty title for entry: $url" }
         title = rawTitle
         thumbnailUrl = element.selectFirst(".wrap_img img")?.attr("src")?.ifEmpty { null }
-        genre = element.select(".genres a").eachText().joinToString(", ").ifEmpty { null }
+        genres = element.select(".genres a").eachText()
     }
 
     private fun parseRelativeDate(text: String?): Long {

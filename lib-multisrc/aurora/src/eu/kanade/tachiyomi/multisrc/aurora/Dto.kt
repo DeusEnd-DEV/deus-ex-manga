@@ -44,7 +44,7 @@ class MangaDto(
             .altTitles(listOfNotNull(alternateName), "Títulos alternativos")
             .build()
         author = this@MangaDto.author?.name
-        genre = this@MangaDto.genre.joinToString()
+        genres = this@MangaDto.genre
         val location = slug.toHttpUrlOrNull()
         url = location?.pathSegments?.last() ?: slug
 
@@ -75,13 +75,13 @@ class ChapterDto(
 ) {
     fun toSChapter(manga: SManga, serieSlug: String) = SChapter.create().apply {
         val type = manga.memo["type"]!!.string
-        name = "Capítulo $number"
+        name = "Capítulo ${this@ChapterDto.number}"
         dateUpload = dateFormat.tryParseDate(releaseDate)
-        chapterNumber = number.toFloat()
+        chapterNumber = this@ChapterDto.number.toFloat()
         url = id
         memo = buildJsonObject {
             put("id", id)
-            put("number", number)
+            put("number", this@ChapterDto.number)
             put("slug", serieSlug)
             put("type", type)
         }

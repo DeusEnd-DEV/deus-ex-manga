@@ -15,6 +15,8 @@ import keiyoushi.network.Fetch
 import keiyoushi.network.RateLimitInterceptor
 import keiyoushi.network.fetch
 import keiyoushi.network.kind
+import keiyoushi.source.internal.AppSupport
+import keiyoushi.source.internal.once
 import keiyoushi.source.model.MangasPage
 import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
@@ -441,15 +443,25 @@ abstract class KeiSource : HttpSource() {
 
         try {
             val update = getMangaUpdate(manga.toCore(), chapters.map { it.toCore() }, fetchDetails, fetchChapters)
+            // Shared by details and related, so the source's details callback runs once
+            val updatedManga = once(update.manga)
+            val details: suspend () -> LibSManga = { updatedManga().toLib() }
+            val chapterList: suspend () -> List<LibSChapter> = { update.chapters().map { it.toLib() } }
+
+            // The app runs the callbacks itself, only waiting for what it needs
+            if (AppSupport.callbackUpdate) {
+                val related: (suspend () -> List<LibSManga>)? = if (supportsRelatedMangas) {
+                    { getRelatedMangaList(updatedManga()).map { it.toLib() } }
+                } else {
+                    null
+                }
+                return LibSMangaUpdate(details, chapterList, related)
+            }
 
             return coroutineScope {
-                val details = async { update.manga() }
-                val chapterList = async { update.chapters() }
-
-                LibSMangaUpdate(
-                    manga = details.await().apply { initialized = true }.toLib(),
-                    chapters = chapterList.await().map { it.toLib() },
-                )
+                val detailsAsync = async { details() }
+                val chaptersAsync = async { chapterList() }
+                LibSMangaUpdate(detailsAsync.await(), chaptersAsync.await())
             }
         } finally {
             updatesInFlight.remove(key)
@@ -459,7 +471,7 @@ abstract class KeiSource : HttpSource() {
     /**
      * Whether the source supports retrieving related manga.
      *
-     * Only works on Komikku
+     * Works on Komikku, and on apps with tachiyomix 1.7 through `SMangaUpdate.related`
      */
     override val supportsRelatedMangas get() = false
 
@@ -479,7 +491,7 @@ abstract class KeiSource : HttpSource() {
     /**
      * Fetches a list of related manga for the specified manga.
      *
-     * Only works on Komikku
+     * Works on Komikku, and on apps with tachiyomix 1.7 through `SMangaUpdate.related`
      *
      * @param manga The reference manga.
      * @return A list of related [SManga].
@@ -551,5 +563,17 @@ abstract class KeiSource : HttpSource() {
         val request = getImageRequest(page.toCore())
         val image = request.kind == null && request.method == "GET"
         return if (image) request.newBuilder().fetch(imageFetch).build() else request
+    }
+
+    /** Returns the request for the music of [Page.musicKey]; a GET without a [Fetch] goes out as [Fetch.MEDIA]. */
+    protected open suspend fun getMusicRequest(page: Page): Request = Request.Builder()
+        .url(page.musicKey!!)
+        .headers(headers)
+        .build()
+
+    final override suspend fun musicRequest(page: LibPage): Request {
+        val request = getMusicRequest(page.toCore())
+        val media = request.kind == null && request.method == "GET"
+        return if (media) request.newBuilder().fetch(Fetch.MEDIA).build() else request
     }
 }

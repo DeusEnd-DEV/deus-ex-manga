@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.multisrc.mangathemesia
 
 import android.util.Base64
-import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.lib.i18n.Intl
@@ -30,6 +29,7 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
+import okhttp3.Request
 import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -295,7 +295,7 @@ abstract class MangaThemesia : KeiSource() {
             val genres = seriesDetails.select(seriesGenreSelector).map { it.text() }.toMutableList()
             // Add series type (manga/manhwa/manhua/other) to genre
             seriesDetails.selectFirst(seriesTypeSelector)?.ownText().takeIf { it.isNullOrBlank().not() }?.let { genres.add(it) }
-            genre = genres.map { genre ->
+            this.genres = genres.map { genre ->
                 genre.lowercase(Locale.forLanguageTag(lang)).replaceFirstChar { char ->
                     if (char.isLowerCase()) {
                         char.titlecase(Locale.forLanguageTag(lang))
@@ -304,7 +304,7 @@ abstract class MangaThemesia : KeiSource() {
                     }
                 }
             }
-                .joinToString { it.trim() }
+                .map { it.trim() }
 
             status = seriesDetails.selectFirst(seriesStatusSelector)?.text().parseStatus()
             thumbnailUrl = seriesDetails.select(seriesThumbnailSelector).imgAttr()
@@ -418,7 +418,12 @@ abstract class MangaThemesia : KeiSource() {
             .add("post_id", postId)
             .build()
 
-        val request = POST("$baseUrl/wp-admin/admin-ajax.php", headers, formBody).newBuilder().fetch(Fetch.XHR).build()
+        val request = Request.Builder()
+            .url("$baseUrl/wp-admin/admin-ajax.php")
+            .headers(headers)
+            .post(formBody)
+            .fetch(Fetch.XHR)
+            .build()
 
         client.newCall(request).enqueue(
             object : Callback {

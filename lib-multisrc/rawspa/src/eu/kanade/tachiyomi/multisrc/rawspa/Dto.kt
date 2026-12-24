@@ -52,7 +52,7 @@ class MangaDetailResponseDto(
         title = detail.mangaName
         thumbnailUrl = detail.mangaCoverImgFull ?: detail.mangaCoverImg
         author = authors.joinToString { it.authorName }.ifEmpty { null }
-        genre = tags.joinToString { it.tagName.toTitleCase() }.ifEmpty { null }
+        genres = tags.map { it.tagName.toTitleCase() }
         status = if (detail.mangaStatus) SManga.Status.COMPLETED else SManga.Status.ONGOING
         description = MarkdownDescription.Builder()
             .description(detail.mangaDescription)
@@ -89,8 +89,8 @@ class ChapterDto(
     fun toSChapter(chapterUrl: String) = SChapter.create().apply {
         url = chapterUrl
         name = chapterTitle?.takeIf(String::isNotBlank)
-            ?.let { "Ch. $number - $it" }
-            ?: "Chapter $number"
+            ?.let { "Ch. ${this@ChapterDto.number} - $it" }
+            ?: "Chapter ${this@ChapterDto.number}"
         chapterNumber = this@ChapterDto.chapterNumber
         dateUpload = Instant.tryParse(chapterDatePublished)
     }

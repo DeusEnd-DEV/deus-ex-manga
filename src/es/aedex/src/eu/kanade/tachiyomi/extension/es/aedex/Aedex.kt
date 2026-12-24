@@ -15,9 +15,12 @@ import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.source.model.Page
 import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.asJsoup
 import keiyoushi.utils.attrOrNull
 import keiyoushi.utils.extractNextJs
+import keiyoushi.utils.getString
 import keiyoushi.utils.getStringOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.toJsonRequestBody
@@ -28,6 +31,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.Cookie
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -56,12 +62,72 @@ abstract class Aedex : Catharsis() {
 
     override fun OkHttpClient.Builder.addReaderInterceptors(): OkHttpClient.Builder = addInterceptor(ImageInterceptor(::renewSession))
 
-    override fun getChapterUrl(chapter: SChapter) = "$baseUrl/$mangaPath/${chapter.url}"
+    // The site's pages open by uuid only. The API still lists series by slug, which stays the stored key: the uuid goes in memo
+    override fun getMangaUrl(manga: SManga) = "$baseUrl/$mangaPath/${manga.memo.getStringOrNull(MEMO_UUID) ?: manga.url}"
 
-    // The series page, as the site renders it
-    override suspend fun seriesDetails(key: String): JsonElement = client.get("$baseUrl/$mangaPath/$key", Fetch.DOCUMENT).asJsoup()
-        .extractNextJs<JsonElement> { it is JsonObject && it.getStringOrNull("slug") == key && it["capitulos"] is JsonArray }
-        ?: throw Exception("No se encontraron los capítulos de la serie; actualiza la extensión")
+    override fun getChapterUrl(chapter: SChapter): String {
+        val series = chapter.memo.getStringOrNull(MEMO_UUID) ?: chapter.url.substringBeforeLast('/')
+        return "$baseUrl/$mangaPath/$series/${chapter.url.substringAfterLast('/')}"
+    }
+
+    override suspend fun getMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate {
+        val uuid = manga.memo.getStringOrNull(MEMO_UUID) ?: seriesUuid(manga.url)
+        val update = super.getMangaUpdate(SManga(url = uuid, title = manga.title), chapters, fetchDetails, fetchChapters)
+        // An entry keeps the key it was stored under, its uuid when an older version opened it from a link
+        return SMangaUpdate(
+            manga = {
+                update.manga().apply {
+                    url = manga.url
+                    memo = uuidMemo(uuid)
+                }
+            },
+            chapters = {
+                update.chapters().onEach {
+                    it.url = "${manga.url}/${it.url.substringAfterLast('/')}"
+                    it.memo = uuidMemo(uuid)
+                }
+            },
+        )
+    }
+
+    // The site's own search finds a series by its slug, not by a uuid
+    private suspend fun seriesUuid(key: String): String {
+        val url = "$apiUrl/mangas".toHttpUrl().newBuilder().addQueryParameter("name", key).build()
+        return client.get(url, apiHeaders, Fetch.XHR).parseAs<SeriesListDto>().data.firstOrNull { it.slug == key }?.uuid ?: key
+    }
+
+    private fun uuidMemo(uuid: String) = buildJsonObject { put(MEMO_UUID, uuid) }
+
+    // The series page, as the site renders it, with its slug and its unpacked chapters where the theme reads them
+    override suspend fun seriesDetails(key: String): JsonElement {
+        val series = client.get("$baseUrl/$mangaPath/$key", Fetch.DOCUMENT).asJsoup()
+            .extractNextJs<SeriesPageDto> { it is JsonObject && (it["info"] as? JsonObject)?.getStringOrNull("slug") == key && it["packedChapters"] is JsonPrimitive }
+            ?: throw Exception("No se encontraron los capítulos de la serie; actualiza la extensión")
+        val chapters = unpackChapters(series.packedChapters, "${series.info.getString("id")}~$key")
+        return JsonObject(series.info + mapOf("slug" to series.info.getValue("friendly_slug"), "capitulos" to chapters))
+    }
+
+    // The site XORs the chapter list with a xorshift stream seeded by the FNV-1a hash of "<id>~<uuid>"
+    private fun unpackChapters(packed: String, seed: String): JsonArray {
+        val bytes = Base64.decode(packed, Base64.DEFAULT)
+        var state = FNV_OFFSET
+        for (char in seed) {
+            state = (state xor char.code) * FNV_PRIME
+        }
+        if (state == 0) state = XORSHIFT_FALLBACK_SEED
+        for (i in bytes.indices) {
+            state = state xor (state shl 13)
+            state = state xor (state ushr 17)
+            state = state xor (state shl 5)
+            bytes[i] = (bytes[i].toInt() xor (state ushr 8)).toByte()
+        }
+        return bytes.decodeToString().parseAs()
+    }
 
     // fecha_publicacion has no offset; the site shows date_created
     override fun chapterDate(chapter: ChapterDto) = Instant.tryParse(chapter.dateCreated)
@@ -115,7 +181,7 @@ abstract class Aedex : Catharsis() {
     }
 
     private suspend fun requestFreeReader(chapter: SChapter, fetch: Fetch, freeReader: FreeReader): FreeReaderDto {
-        val slug = chapter.url.substringBeforeLast('/')
+        val slug = chapter.memo.getString(MEMO_UUID)
         // The site sends the number as parseFloat does
         val number = chapter.url.substringAfterLast('/').let { it.toDoubleOrNull()?.toString()?.removeSuffix(".0") ?: it }
         val body = FreeReaderRequest(slug, number, "gratis").toJsonRequestBody()
@@ -168,6 +234,8 @@ abstract class Aedex : Catharsis() {
     }
 
     private suspend fun openReader(chapter: SChapter): Document {
+        // Chapters stored by older versions, and renewed visits, only have the key
+        if (MEMO_UUID !in chapter.memo) chapter.memo = uuidMemo(seriesUuid(chapter.url.substringBeforeLast('/')))
         val fetch = Fetch.XHR.from("${getChapterUrl(chapter)}?modo=gratis")
         val freeReader = FreeReader()
         val free = requestFreeReader(chapter, fetch, freeReader)
@@ -229,9 +297,13 @@ abstract class Aedex : Catharsis() {
         .build()
 
     companion object {
+        private const val MEMO_UUID = "uuid"
         private const val PASS_COOKIE = "ax_rp"
+        private const val FNV_OFFSET = 0x811c9dc5.toInt()
+        private const val FNV_PRIME = 0x01000193
+        private const val XORSHIFT_FALLBACK_SEED = 0x9e3779b9.toInt()
         private const val MAX_ATTEMPTS = 3
-        private const val OPEN_FAILED = "No se pudo abrir el lector; vuelve a intentarlo"
+        internal const val OPEN_FAILED = "No se pudo abrir el lector; vuelve a intentarlo"
         private val HEX_32_REGEX = Regex("^[0-9a-f]{32}$")
         private val LECTOR_REGEX = Regex("""window\.(?:readerContext|__BV_CTX__)\s*=\s*JSON\.parse\(atob\("([^"]+)"\)\)""")
     }

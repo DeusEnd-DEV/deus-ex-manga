@@ -67,7 +67,7 @@ class GreenShitChapterSimpleDto(
 
     fun toSChapter(): SChapter = SChapter.create().apply {
         name = locked + this@GreenShitChapterSimpleDto.name
-        chapterNumber = number ?: 0f
+        chapterNumber = this@GreenShitChapterSimpleDto.number ?: 0f
         url = "/capitulo/$id"
         dateUpload = Instant.tryParse(createdAt)
     }
@@ -91,7 +91,7 @@ class GreenShitMangaDto(
             thumbnailUrl = buildImageUrl(path = "/scans/$scanId/obras/$id/", src = image ?: "", width = 300, base = cdnUrl)
             initialized = isDetails
             url = "/obra/$id"
-            genre = (listOfNotNull(genero?.name) + tags.map { it.name }).filter { it.isNotBlank() }.joinToString()
+            genres = (listOfNotNull(genero?.name) + tags.map { it.name }).filter { it.isNotBlank() }
         }
 
         description?.let { sManga.description = Jsoup.parseBodyFragment(it).text() }

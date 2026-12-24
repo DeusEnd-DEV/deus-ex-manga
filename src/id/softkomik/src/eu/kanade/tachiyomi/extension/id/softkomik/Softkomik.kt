@@ -1,9 +1,9 @@
 package eu.kanade.tachiyomi.extension.id.softkomik
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.fetch
 import keiyoushi.network.get
@@ -137,7 +137,7 @@ abstract class Softkomik : KeiSource() {
             title = manga.title
             author = manga.author
             description = manga.sinopsis
-            genre = manga.genre?.joinToString()
+            genres = manga.genre.orEmpty()
             status = when (manga.status?.lowercase()) {
                 "ongoing" -> SManga.Status.ONGOING
                 "tamat" -> SManga.Status.COMPLETED
@@ -165,7 +165,7 @@ abstract class Softkomik : KeiSource() {
     private suspend fun getChapterList(manga: SManga): List<SChapter> {
         // isRequiredLogin manga with genre ecchi or mature
         val isRequiredLogin = requiredLoginGenres.any { keyword ->
-            manga.genre.orEmpty().contains(keyword, ignoreCase = true)
+            manga.genres.any { it.contains(keyword, ignoreCase = true) }
         }
         val slug = manga.url
         val dto = client.get("$apiUrl/komik/$slug/chapter?limit=9999999", Fetch.XHR).parseAs<ChapterListDto>()
@@ -408,12 +408,32 @@ abstract class Softkomik : KeiSource() {
                 .any { it.name == "zEm9be" || it.name == "AhyyL" }
 
             if (!hasCookies) {
-                client.newCall(GET(baseUrl).newBuilder().fetch(Fetch.DOCUMENT).build()).execute().close()
-                client.newCall(GET("$baseUrl/api/me", apiHeaders).newBuilder().fetch(Fetch.XHR).build()).execute().close()
+                client.newCall(
+                    Request.Builder()
+                        .url(baseUrl)
+                        .cacheControl(DEFAULT_CACHE_CONTROL)
+                        .fetch(Fetch.DOCUMENT)
+                        .build(),
+                ).execute().close()
+                client.newCall(
+                    Request.Builder()
+                        .url("$baseUrl/api/me")
+                        .headers(apiHeaders)
+                        .cacheControl(DEFAULT_CACHE_CONTROL)
+                        .fetch(Fetch.XHR)
+                        .build(),
+                ).execute().close()
             }
 
             val response = runCatching {
-                client.newCall(GET(route.sessionApiUrl, apiHeaders).newBuilder().fetch(Fetch.XHR).build()).execute()
+                client.newCall(
+                    Request.Builder()
+                        .url(route.sessionApiUrl)
+                        .headers(apiHeaders)
+                        .cacheControl(DEFAULT_CACHE_CONTROL)
+                        .fetch(Fetch.XHR)
+                        .build(),
+                ).execute()
             }.getOrNull()
 
             if (response?.isSuccessful == true) {

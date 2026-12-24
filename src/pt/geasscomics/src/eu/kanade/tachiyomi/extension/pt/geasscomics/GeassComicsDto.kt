@@ -42,7 +42,7 @@ class WorkDto(
         thumbnailUrl = coverLarge ?: cover
         description = synopsis
         author = this@WorkDto.author?.takeIf { it.isNotBlank() }
-        genre = tags.joinToString()
+        genres = tags
         status = when (this@WorkDto.status) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED
@@ -61,7 +61,7 @@ class ChapterDto(
     private val releasedAt: String? = null,
 ) {
     fun toSChapter(mangaSlug: String) = SChapter.create().apply {
-        val num = number.toString().removeSuffix(".0")
+        val num = this@ChapterDto.number.toString().removeSuffix(".0")
         url = "/chapter/$id/$mangaSlug/$num"
         name = buildString {
             append("Capítulo $num")
@@ -70,7 +70,7 @@ class ChapterDto(
                 append(it)
             }
         }
-        chapterNumber = number
+        chapterNumber = this@ChapterDto.number
         // Older chapters use "yyyy-MM-dd HH:mm:ss", newer ones an ISO instant
         dateUpload = if (releasedAt?.contains('T') == true) {
             Instant.tryParse(releasedAt)

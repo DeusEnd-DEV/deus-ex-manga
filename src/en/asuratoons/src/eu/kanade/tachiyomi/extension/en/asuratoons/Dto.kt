@@ -66,7 +66,7 @@ class MangaDetailsDto(
             .description(this@MangaDetailsDto.description)
             .altTitles(alternativeName?.split(", ").orEmpty())
             .build()
-        genre = genres.joinToString().ifEmpty { null }
+        genres = this@MangaDetailsDto.genres
         status = when (this@MangaDetailsDto.status?.lowercase()) {
             "ongoing" -> SManga.Status.ONGOING
             "completed" -> SManga.Status.COMPLETED

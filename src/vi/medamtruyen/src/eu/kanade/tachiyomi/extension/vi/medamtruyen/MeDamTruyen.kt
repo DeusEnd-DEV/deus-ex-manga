@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.extension.vi.medamtruyen
 
 import eu.kanade.tachiyomi.multisrc.koi.Koi
-import eu.kanade.tachiyomi.network.GET
 import keiyoushi.annotation.Source
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
 import keiyoushi.network.Fetch
 import keiyoushi.network.get
 import keiyoushi.source.model.MangasPage
@@ -96,9 +96,8 @@ abstract class MeDamTruyen : Koi() {
             ?.toCoverUrl()
             ?: document.selectFirst("div.comic-info-img img, div.chapter-item-img img")?.coverUrl()
         author = extractInfoValue(infoRows, "Tác giả")?.takeUnless(::isPlaceholder)
-        genre = document.select("div.comic-desc-tags a[href*=/the-loai/]")
-            .joinToString { it.text().removePrefix("#") }
-            .ifEmpty { null }
+        genres = document.select("div.comic-desc-tags a[href*=/the-loai/]")
+            .map { it.text().removePrefix("#") }
         status = parseStatus(document.selectFirst("span.comic-stt")?.text())
         description = parseDescription(document.selectFirst(".title-block:has(h3:containsOwn(Giới Thiệu)) + div"))
     }
@@ -148,7 +147,11 @@ abstract class MeDamTruyen : Koi() {
             .set("Referer", page.url)
             .build()
 
-        return GET(page.imageUrl!!, imageHeaders)
+        return Request.Builder()
+            .url(page.imageUrl!!)
+            .headers(imageHeaders)
+            .cacheControl(DEFAULT_CACHE_CONTROL)
+            .build()
     }
 
     // =============================== Related ==============================

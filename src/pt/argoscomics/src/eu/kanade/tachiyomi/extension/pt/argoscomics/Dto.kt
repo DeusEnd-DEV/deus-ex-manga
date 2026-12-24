@@ -80,12 +80,12 @@ class MangaDetailsDto(
         }
         this.description = buildString {
             append(this@MangaDetailsDto.description)
-            if (altTitles.isNotEmpty()) {
-                appendLine("\n\nTitulos alternativos: ${altTitles.joinToString()}")
+            if (this@MangaDetailsDto.altTitles.isNotEmpty()) {
+                appendLine("\n\nTitulos alternativos: ${this@MangaDetailsDto.altTitles.joinToString()}")
             }
         }
 
-        genders.joinToString { it.name }.takeIf(String::isNotBlank)?.let { genre = it }
+        genres = genders.map { it.name }
         authors.joinToString { it.name }.takeIf(String::isNotBlank)?.let { author = it }
         artists.joinToString { it.name }.takeIf(String::isNotBlank)?.let { artist = it }
     }

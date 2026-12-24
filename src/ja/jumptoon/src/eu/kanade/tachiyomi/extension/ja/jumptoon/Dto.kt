@@ -123,7 +123,7 @@ class SeriesDetails(
         }.joinToString("\n\n")
         thumbnailUrl = seriesThumbnailV2ImageUrl
         author = authorList?.joinToString { it.author.name }
-        genre = genreTypes?.joinToString { GENRES[it] ?: it }
+        genres = genreTypes?.map { GENRES[it] ?: it }.orEmpty()
         status = when {
             isSuspended -> SManga.Status.ON_HIATUS
             seriesStatusType == "COMPLETED" || seriesStatusType == "ONE_SHOT" -> SManga.Status.COMPLETED
@@ -170,7 +170,7 @@ class Episode(
         url = id
         val lock = if (isLocked) "🔒 " else ""
         name = if (title != null) "$lock$notation - $title" else "$lock$notation"
-        chapterNumber = number?.toFloat() ?: -1f
+        chapterNumber = this@Episode.number?.toFloat() ?: -1f
         dateUpload = publishStartDatetime?.toLong() ?: 0L
         memo = buildJsonObject {
             put("seriesId", seriesId)
@@ -206,7 +206,7 @@ class Volume(
         val lock = if (isLocked) "🔒 " else ""
         val preview = if (isPreview) "(Preview) " else ""
         name = lock + preview + notation
-        chapterNumber = number?.toFloat() ?: -1f
+        chapterNumber = this@Volume.number?.toFloat() ?: -1f
         dateUpload = publishStartDatetime?.toLong() ?: 0L
         memo = buildJsonObject {
             put("seriesId", seriesId)

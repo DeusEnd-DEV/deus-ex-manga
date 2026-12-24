@@ -90,11 +90,11 @@ class BookDto(
             "FROZEN" -> SManga.Status.ON_HIATUS
             else -> SManga.Status.UNKNOWN
         }
-        genre = buildList {
+        genres = buildList {
             formats.mapNotNullTo(this) { FORMATS[it] }
             labels.filter { it.kind == "GENRE" }.mapTo(this) { it.name }
             labels.filter { it.kind == "TAG" }.mapTo(this) { it.name }
-        }.distinct().joinToString()
+        }.distinct()
         description = MarkdownDescription.Builder()
             .rating(averageRating?.takeIf { ratingVotesCount != 0 }, votes = ratingVotesCount)
             .info(year?.toString(), COUNTRIES[country], "Просмотры ${viewsCount.compact()}", "Лайки ${likesCount.compact()}")
@@ -102,7 +102,7 @@ class BookDto(
             .field("Журнал", relations.publishers("MAGAZINE"))
             .field("Издатель", relations.publishers("PUBLISHER"))
             .altTitles((name.all + altNames.map { it.name }).filterNot { it == title }, "Другие названия")
-            .links(externalLinks.mapNotNull { link -> link.toHttpUrlOrNull()?.let { it.trackerName() to link } }, "Внешние трекеры")
+            .links(this@BookDto.externalLinks.mapNotNull { link -> link.toHttpUrlOrNull()?.let { it.trackerName() to link } }, "Внешние трекеры")
             .build()
     }
 }
@@ -193,10 +193,10 @@ class ChapterDto(
 
     fun toSChapter(slug: String) = SChapter.create().apply {
         url = id
-        name = listOfNotNull(volume?.let { "Том ${it.toString().removeSuffix(".0")}" }, title).joinToString(" ")
-        chapterNumber = number.toFloat()
+        name = listOfNotNull(this@ChapterDto.volume?.let { "Том ${it.toString().removeSuffix(".0")}" }, title).joinToString(" ")
+        chapterNumber = this@ChapterDto.number.toFloat()
         dateUpload = Instant.tryParse(createdAt)
-        scanlator = publisherNames
+        scanlators = publisherNames.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
         memo = buildJsonObject { put("slug", slug) }
     }
 }

@@ -98,7 +98,7 @@ class ComicDetailsDto(
             description += "Nombres alternativos: $alternativeName"
         }
         status = parseStatus(this@ComicDetailsDto.status)
-        genre = genres.joinToString { it.values.first() }
+        genres = this@ComicDetailsDto.genres.map { it.values.first() }
         author = authors.joinToString { it.name }.ifEmpty { null }
         artist = artists.joinToString { it.name }.ifEmpty { null }
         initialized = true
@@ -118,7 +118,7 @@ class CreatorDto(
 
 @Serializable
 class ChapterDto(
-    @SerialName("chapter") val number: Float,
+    @SerialName("chapter") val number: Double,
     val versions: List<ChapterVersionDto>,
 )
 
