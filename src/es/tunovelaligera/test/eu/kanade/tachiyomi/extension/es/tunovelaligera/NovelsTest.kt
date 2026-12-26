@@ -31,6 +31,13 @@ class NovelsTest {
     }
 
     @Test
+    fun `asks for the covers with decomposed accents`() {
+        val composed = "espa\u00F1ol"
+        val item = """<div class="page-item-detail"><img src="/wp-content/$composed.jpg"><div class="post-title"><a href="/novelas/uno/">Uno</a></div></div>"""
+        assertEquals("https://tunovelaligera.com/wp-content/espan\u0303ol.jpg", Jsoup.parse(item, base).parseNovels().single().thumbnailUrl)
+    }
+
+    @Test
     fun `reads the details`() {
         fun item(label: String, value: String) = """<div class="post-content_item"><div class="summary-heading"><h5> $label </h5></div><div class="summary-content"> $value </div></div>"""
         val novel = Jsoup.parse(
