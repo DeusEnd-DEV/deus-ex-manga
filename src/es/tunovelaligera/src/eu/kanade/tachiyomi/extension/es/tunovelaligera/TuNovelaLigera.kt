@@ -40,7 +40,7 @@ abstract class TuNovelaLigera :
 
     override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage = getNovels(
         page = page,
-        query = query.trim(),
+        query = searchTerms(query),
         sort = filters.firstInstanceOrNull<SortFilter>()?.selected,
         genre = filters.firstInstanceOrNull<GenreFilter>()?.selected,
     )

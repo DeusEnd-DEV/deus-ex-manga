@@ -16,6 +16,13 @@ class NovelsTest {
     }
 
     @Test
+    fun `searches without apostrophes`() {
+        assertEquals("The Novel s Extra", searchTerms("The Novel's Extra"))
+        assertEquals("The Novel s Extra", searchTerms(" The Novel\u2019s Extra "))
+        assertEquals("corazón", searchTerms("corazón"))
+    }
+
+    @Test
     fun `reads a listing`() {
         val novel = Jsoup.parse(
             """

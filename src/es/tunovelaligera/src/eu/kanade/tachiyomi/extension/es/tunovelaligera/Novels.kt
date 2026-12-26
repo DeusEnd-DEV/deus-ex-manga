@@ -10,6 +10,11 @@ import org.jsoup.nodes.Element
 /** The listings add `?lcp_page0=1` to the links, which would make another entry of the same novel. */
 fun pathOf(url: String): String = url.toHttpUrl().pathSegments.filter { it.isNotEmpty() }.joinToString("/", "/", "/")
 
+/** Titles are stored with either apostrophe and the search tells them apart. It looks for the words, so none is needed. */
+fun searchTerms(query: String): String = query.replace(apostrophesRegex, " ").trim()
+
+private val apostrophesRegex = Regex("['\u2018\u2019]")
+
 fun Document.parseNovels(): List<SManga> = select(".page-item-detail").map { item ->
     val link = item.selectFirst(".post-title a[href*=/novelas/]")!!
     SManga(
