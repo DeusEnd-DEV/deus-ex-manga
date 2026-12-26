@@ -31,7 +31,8 @@ abstract class TuNovelaLigera :
     NovelSource {
     // Cloudflare answers 429 with a challenge when the chapter list pages are asked for every 2 seconds, but not every 4.
     override fun OkHttpClient.Builder.configureClient() = rateLimit(1, 4.seconds) { it.encodedPath.startsWith("/novelas/") }
-        .rateLimit(1, 2.seconds) { !it.encodedPath.startsWith("/wp-content/") }
+        .rateLimit(1, 2.seconds) { !it.isUpload }
+        .addInterceptor(::retryWithDecomposedAccents)
 
     override suspend fun getPopularMangaList(page: Int): MangasPage = getNovels(page, sort = SortOrder.VIEWS)
 

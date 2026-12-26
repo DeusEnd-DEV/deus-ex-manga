@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "TuNovelaLigera"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.MIXED
 
     source {
