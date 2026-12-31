@@ -11,3 +11,4 @@ es/barmanga
 all/niadd
 all/mangadex
 es/taurusfansub
+es/tunovelaligera
