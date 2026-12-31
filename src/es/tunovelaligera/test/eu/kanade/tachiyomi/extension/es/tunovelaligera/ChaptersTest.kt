@@ -50,6 +50,12 @@ class ChaptersTest {
     }
 
     @Test
+    fun `an update keeps the dates that the pages lack`() {
+        val known = chapters(10 downTo 1).onEach { it.dateUpload = 5 }
+        assertTrue(update(known).all { it.dateUpload == 5L })
+    }
+
+    @Test
     fun `a list with other addresses replaces the known one`() {
         val old = listOf(SChapter(url = "/antigua/capitulo-1/", name = "Capítulo 1"))
         assertEquals(chapters(10 downTo 1).urls(), update(old).urls())

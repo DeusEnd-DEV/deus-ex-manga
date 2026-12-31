@@ -57,7 +57,10 @@ suspend fun updatedChapters(
     if (fetched.keys.none { it in knownUrls }) return fetched.values.toList()
 
     val new = fetched.values.filter { it.url !in knownUrls }
-    return new + known.distinctBy { it.url }.map { fetched[it.url] ?: it }
+    return new + known.distinctBy { it.url }.map { old ->
+        // The pages have no dates
+        fetched[old.url]?.apply { if (dateUpload == 0L) dateUpload = old.dateUpload } ?: old
+    }
 }
 
 /** NaN lets the app look for a number in the name. */
